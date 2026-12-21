@@ -1,54 +1,115 @@
+"""Tests for KZ rules, Pydantic v2 domain schemas, and runtime settings."""
+
+import random
+from datetime import date
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
-from schemas import Invoice, Party
+from invoice_intelligence.config import Settings
+from invoice_intelligence.kz_rules import (
+    compute_kz_bin_iin_check_digit,
+    generate_valid_kz_bin_iin,
+    generate_valid_kz_iban,
+    validate_kz_bin_iin,
+    validate_kz_iban,
+)
+from invoice_intelligence.schemas import ContractMeta, Invoice, LineItem, Party
 
 
-# 1. Проверяем корректное создание контрагента
-def test_valid_party_creation():
-    data = {
-        "name": "ТОО 'Kaspi Магазин'",
-        "bin_iin": "123456789012",
-        "amount": 50000,
-    }
-    party = Party(**data)
+def test_kz_bin_iin_generation_and_validation() -> None:
+    rng = random.Random(7)
+    for _ in range(25):
+        bin_iin = generate_valid_kz_bin_iin(rng)
+        assert len(bin_iin) == 12
+        assert validate_kz_bin_iin(bin_iin) is True
 
-    assert party.name == "ТОО 'Kaspi Магазин'"
-    assert party.bin_iin == "123456789012"
-    assert party.amount == 50000
+        corrupted = f"{bin_iin[:-1]}{(int(bin_iin[-1]) + 1) % 10}"
+        assert validate_kz_bin_iin(corrupted) is False
 
 
-# 2. Проверяем валидацию БИН (должно упасть при длине не 12 символов)
-def test_invalid_bin_raises_error():
-    bad_data = {
-        "name": "ТОО 'Kaspi Магазин'",
-        "bin_iin": "12345",
-        "amount": 50000,
-    }
+def test_kz_bin_iin_rejects_bad_inputs() -> None:
+    assert compute_kz_bin_iin_check_digit("123") is None
+    assert compute_kz_bin_iin_check_digit("abcdefghijk") is None
+    assert validate_kz_bin_iin("12345") is False
+    assert validate_kz_bin_iin("12345678901A") is False
+
+
+def test_kz_iban_generation_and_validation() -> None:
+    rng = random.Random(19)
+    for _ in range(25):
+        iban = generate_valid_kz_iban(rng)
+        assert len(iban) == 20
+        assert iban.startswith("KZ")
+        assert validate_kz_iban(iban) is True
+
+        # Lowercase with spaces should still validate
+        spaced = f"{iban[:4]} {iban[4:8]} {iban[8:]}"
+        assert validate_kz_iban(spaced.lower()) is True
+
+        bad_digit = "1" if iban[2] != "1" else "2"
+        corrupted = f"{iban[:2]}{bad_digit}{iban[3:]}"
+        assert validate_kz_iban(corrupted) is False
+
+
+def test_kz_iban_rejects_bad_format() -> None:
+    assert validate_kz_iban("DE89370400440532013000") is False
+    assert validate_kz_iban("KZ12") is False
+
+
+def test_party_and_invoice_schema_contracts() -> None:
+    rng = random.Random(1)
+    supplier = Party(
+        name="ТОО Алматы ФинТех",
+        bin_iin=generate_valid_kz_bin_iin(rng),
+        iban=generate_valid_kz_iban(rng),
+    )
+    buyer = Party(
+        name="АО Клиент Банк",
+        bin_iin=generate_valid_kz_bin_iin(rng),
+    )
+    item = LineItem(
+        description="Разработка SQL-витрины",
+        quantity=Decimal("2"),
+        unit_price=Decimal("100000.00"),
+        line_total=Decimal("200000.00"),
+    )
+    invoice = Invoice(
+        invoice_number="ЭСФ-2026-0001",
+        invoice_date=date(2026, 5, 10),
+        due_date=date(2026, 5, 25),
+        supplier=supplier,
+        buyer=buyer,
+        line_items=[item],
+        subtotal=Decimal("200000.00"),
+        vat_mode="standard_12",
+        vat_amount=Decimal("24000.00"),
+        total_amount=Decimal("224000.00"),
+    )
+    assert invoice.currency == "KZT"
+    assert isinstance(invoice.total_amount, Decimal)
+
+    contract = ContractMeta(
+        contract_number="ДГ-2026-10",
+        signed_date=date(2026, 5, 1),
+        party_a=supplier,
+        party_b=buyer,
+        total_value=Decimal("500000.00"),
+    )
+    assert contract.governing_law == "Republic of Kazakhstan"
+
+
+def test_party_rejects_non_digit_bin_and_bad_iban() -> None:
     with pytest.raises(ValidationError):
-        Party(**bad_data)
+        Party(name="Bad Co", bin_iin="1234567890AB")
+    with pytest.raises(ValidationError):
+        Party(name="Bad Co", bin_iin="123456789012", iban="US00BAD")
 
 
-# 3. Проверяем валидность структуры полного счета
-def test_valid_invoice_creation():
-    invoice_data = {
-        "invoice_number": "ЭСФ-2026-001",
-        "supplier": {
-            "name": "ТОО 'Kaspi Магазин'",
-            "bin_iin": "123456789012",
-            "amount": 50000,
-        },
-        "line_items": [
-            {"description": "Ноутбук Lenovo", "quantity": 2, "price": 300000.0},
-            {"description": "Мышка беспроводная", "quantity": 1, "price": 10000.0},
-        ],
-        "total_amount": 610000.0,
-    }
-
-    invoice = Invoice(**invoice_data)
-    assert invoice.invoice_number == "ЭСФ-2026-001"
-    assert len(invoice.line_items) == 2
-
-    # Проверка математики позиций внутри теста
-    calculated_total = sum(item.quantity * item.price for item in invoice.line_items)
-    assert calculated_total == invoice.total_amount
+def test_settings_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.llm_provider == "local"
+    assert settings.ollama_model == "qwen2.5:3b"
+    assert settings.openai_model == "gpt-4o-mini"
+    assert settings.default_vat_rate == Decimal("0.12")
