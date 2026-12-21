@@ -1,0 +1,107 @@
+"""End-to-end document processing pipeline: parse -> guardrail -> PII -> extract -> validate."""
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from invoice_intelligence.config import Settings
+from invoice_intelligence.extractor import ExtractionResult, LLMExtractor
+from invoice_intelligence.guardrails import GuardrailResult, scan_prompt_injection
+from invoice_intelligence.parser import ParsedDocument, parse_pdf
+from invoice_intelligence.pii import mask_pii
+from invoice_intelligence.validator import DiscrepancyReport, InvoiceValidator
+
+
+class PipelineResult(BaseModel):
+    """Complete outcome of processing a single PDF invoice through the pipeline."""
+
+    status: Literal["processed", "quarantined", "failed"]
+    parsed: ParsedDocument
+    guardrail: GuardrailResult
+    pii_counts: dict[str, int]
+    extraction: ExtractionResult | None = None
+    validation: DiscrepancyReport | None = None
+    error: str | None = None
+
+
+class InvoicePipeline:
+    """Orchestrate PDF parsing, security guardrails, PII masking, LLM extraction, and validation."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        extractor: LLMExtractor,
+        validator: InvoiceValidator | None = None,
+        block_on_injection: bool = True,
+    ) -> None:
+        self.settings = settings
+        self.extractor = extractor
+        self.validator = validator or InvoiceValidator(
+            vat_rate=settings.default_vat_rate,
+            tolerance=settings.math_tolerance,
+        )
+        self.block_on_injection = block_on_injection
+
+    def process_pdf(
+        self,
+        source: Path | bytes,
+        filename: str | None = None,
+        seen_hashes: set[str] | None = None,
+    ) -> PipelineResult:
+        """Process a single PDF document end-to-end."""
+        parsed = parse_pdf(source, filename=filename)
+
+        if self.settings.guardrails_enabled:
+            guardrail = scan_prompt_injection(parsed.text)
+        else:
+            guardrail = GuardrailResult(
+                is_safe=True,
+                risk_level="low",
+                findings=[],
+                sanitized_text=parsed.text,
+            )
+
+        if self.block_on_injection and not guardrail.is_safe:
+            return PipelineResult(
+                status="quarantined",
+                parsed=parsed,
+                guardrail=guardrail,
+                pii_counts={},
+            )
+
+        redactions: dict[str, str] | None = None
+        pii_counts: dict[str, int] = {}
+        text_for_llm = guardrail.sanitized_text
+
+        # Keep data raw on-prem for local Ollama; mask sensitive KZ identifiers for cloud APIs.
+        if self.settings.pii_masking_enabled and self.settings.llm_provider == "openai":
+            mask_result = mask_pii(text_for_llm)
+            text_for_llm = mask_result.masked_text
+            redactions = mask_result.redactions
+            pii_counts = mask_result.counts
+
+        try:
+            extraction = self.extractor.extract(text_for_llm, redactions=redactions)
+        except Exception as exc:
+            return PipelineResult(
+                status="failed",
+                parsed=parsed,
+                guardrail=guardrail,
+                pii_counts=pii_counts,
+                error=str(exc),
+            )
+
+        validation = self.validator.validate(
+            extraction.invoice,
+            content_sha256=parsed.sha256,
+            seen_hashes=seen_hashes,
+        )
+        return PipelineResult(
+            status="processed",
+            parsed=parsed,
+            guardrail=guardrail,
+            pii_counts=pii_counts,
+            extraction=extraction,
+            validation=validation,
+        )

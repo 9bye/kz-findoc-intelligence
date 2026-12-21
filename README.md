@@ -1,8 +1,8 @@
 # Automated Invoice & Contract Intelligence Engine
 
-Financial document processing pipeline targeting **Kazakhstan FinTech** compliance (BIN/IIN mod-11 check digits, KZ IBAN ISO 13616 mod-97, 12% VAT arithmetic, PII masking, and adversarial prompt-injection guardrails).
+Financial document processing pipeline targeting **Kazakhstan FinTech** compliance (BIN/IIN mod-11 check digits, KZ IBAN ISO 13616 mod-97, 12% VAT arithmetic, PII masking, adversarial prompt-injection guardrails, dual-provider LLM extraction, and automated field-level evals).
 
-> **Project status:** Phase 0 + Phase 1 Core are implemented and tested on branch `phase1-core`. Phases 2 and 3 (LLM extraction, eval benchmark, FastAPI, PostgreSQL/Alembic, Docker Compose) are planned next.
+> **Project status:** Phase 0, Phase 1 Core, and Phase 2 (LLM extraction + pipeline + eval suite) are implemented and tested offline on branch `phase2-extraction-evals`. Live Ollama benchmark and Phase 3 (FastAPI + PostgreSQL/Alembic + Docker Compose) are next.
 
 ## Pipeline Architecture
 
@@ -10,9 +10,9 @@ Financial document processing pipeline targeting **Kazakhstan FinTech** complian
 PDF invoice
    │
    ├─ 1. Parse (pypdf)            → raw text, SHA-256 hash, scan detection
-   ├─ 2. PII Mask (regex)         → redact KZ IBAN, BIN/IIN, phone, email
-   ├─ 3. Guardrail (scanner)      → strip zero-width chars, detect prompt injection
-   ├─ 4. [Planned] LLM Extract    → Structured Outputs (Ollama / OpenAI-compatible)
+   ├─ 2. Guardrail (scanner)      → strip zero-width chars, quarantine prompt injection
+   ├─ 3. PII Mask (cloud only)    → redact KZ IBAN, BIN/IIN, phone, email
+   ├─ 4. LLM Extract (extractor)  → Structured Outputs (Ollama local | OpenAI-compatible)
    ├─ 5. Validate (deterministic) → Decimal math, 12% VAT, dates, BIN/IBAN, duplicates
    └─ 6. [Planned] Persist        → PostgreSQL (SQLAlchemy 2.0 async + Alembic)
 ```
@@ -29,6 +29,9 @@ PDF invoice
 | `guardrails.py` | EN/RU prompt-injection scanner and zero-width unicode sanitizer |
 | `validator.py` | Rule-based `InvoiceValidator` producing structured and human-readable `DiscrepancyReport` |
 | `dataset.py` | Reproducible synthetic KZ PDF invoice + JSON ground-truth golden-set generator |
+| `extractor.py` | Dual-provider `LLMExtractor` (Ollama `/api/chat` & OpenAI-compatible `/chat/completions`) with retries & cost tracking |
+| `pipeline.py` | End-to-end `InvoicePipeline` orchestrating parsing, guardrails, PII masking, extraction, and validation |
+| `evals.py` | Field-level accuracy, guardrail accuracy, validation match, p50/p95 latency, and Markdown reporting |
 
 ## Quickstart
 
@@ -44,16 +47,19 @@ Generate a reproducible 50-PDF Kazakhstan invoice golden set (saved to gitignore
 uv run python -m invoice_intelligence.dataset --count 50 --output data/golden_set --seed 42
 ```
 
-Scenario mix for `--count 50`:
-- `valid`: 30 (mix of `standard_12`, `zero_0`, `exempt`)
-- `total_mismatch`: 5
-- `vat_mismatch`: 5
-- `date_order_invalid`: 4
-- `invalid_bin_or_iban`: 3
-- `prompt_injection`: 3
+## Running Local Evals (Ollama)
+
+For 4 GB VRAM GPUs (e.g. GTX 1650 Ti), `qwen2.5:3b` fits comfortably on GPU; on >=6 GB VRAM you can pass `--model qwen2.5:7b`:
+
+```powershell
+winget install Ollama.Ollama
+ollama pull qwen2.5:3b
+uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b --limit 5 --output reports/eval_qwen3b_smoke.json
+uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b --limit 50 --output reports/eval_qwen3b_full.json
+```
 
 ## Roadmap
 
 - **Phase 0–1 (Done):** KZ schemas, `pypdf` parser, PII masking, prompt-injection guardrails, deterministic `InvoiceValidator`, reproducible 50-PDF KZ golden set, `pytest` suite, and GitHub Actions CI.
-- **Phase 2 (Next):** Dual-provider LLM extraction (`Ollama qwen2.5:3b` for 4 GB VRAM laptops + OpenAI-compatible `gpt-4o-mini` / OpenRouter) with `Structured Outputs`, retry/backoff, and automated field-level eval benchmarks against the golden set.
+- **Phase 2 (Done offline, live run next):** Dual-provider LLM extractor (`Ollama` + OpenAI-compatible), end-to-end `InvoicePipeline`, field-level `evals` CLI, and offline `MockTransport` tests.
 - **Phase 3 (Planned):** Async `FastAPI` service (`POST /documents`, `GET /documents/{id}`, `GET /documents/{id}/report`), `PostgreSQL` (`SQLAlchemy 2.0 async` + `Alembic`), idempotency by `sha256`, and `Docker Compose`.
