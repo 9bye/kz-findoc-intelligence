@@ -58,21 +58,40 @@ uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b 
 uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b --limit 50 --output reports/eval_qwen3b_full.json
 ```
 
-## Live Smoke Benchmark (`qwen2.5:3b`, GTX 1650 Ti 4 GB VRAM, 5 PDFs)
+## Live Local Benchmarks (`qwen2.5:3b`, GTX 1650 Ti 4 GB VRAM)
 
-Local inference runs **100% on GPU** (`2.2 GB` VRAM, `$0.00` cost, `~13.1 s` avg latency per invoice).
+Local inference via Ollama runs **100% on GPU** (`2.2 GB` VRAM, `$0.00` cost, zero client data leaves the machine).
 
-| Metric | `v1` (zero-shot) | `v2` (RU label mapping) |
-| --- | --- | --- |
-| Extraction success rate | 100.0% | 100.0% |
-| Guardrail accuracy | 100.0% | 100.0% |
-| Overall field accuracy | 84.7% | **87.1%** |
-| Validation exact match | 40.0% | **60.0%** |
-| `line_items_count` / `totals` | 80.0% | **100.0%** |
-| `delivery_date` / `due_date` | 0.0% | 0.0% *(schema quirk below)* |
-| Avg latency | 14.5 s | **13.1 s** |
+### Iteration History (`v1 → v2 → v3`, 5 PDFs smoke set)
 
-**Known finding from `v2` error analysis:** Pydantic v2 emits `default: null` + `anyOf` for optional `date | None` fields (`delivery_date`, `due_date`), which causes Ollama's grammar-constrained decoding to consistently output `null` even when both dates are clearly present in the PDF text. Fixing `build_extraction_schema()` (and running the full 50-PDF benchmark) is the next iteration.
+| Metric | `v1` (zero-shot) | `v2` (RU label mapping) | `v3` (strict JSON Schema) |
+| --- | --- | --- | --- |
+| Extraction success rate | 100.0% | 100.0% | **100.0%** |
+| Overall field accuracy | 84.7% | 87.1% | **98.8%** |
+| `line_items_count` / `totals` | 80.0% | 100.0% | **100.0%** |
+| `delivery_date` / `due_date` | 0.0% | 0.0% | **100.0%** |
+| Avg latency | 14.5 s | 13.1 s | 18.0 s *(incl. cold load)* |
+
+**Why `v3` jumped +11.7 pp:** Pydantic v2 omits optional fields (`delivery_date`, `due_date`, `vat_mode`, `currency`, `iban`) from `required` and emits `default: null`. Ollama's grammar-constrained decoding biased optional `date | None` fields straight to `null`. Marking all object properties `required`, setting `additionalProperties: false`, and stripping `default` in `build_extraction_schema()` fixed both dates from `0% → 100%`.
+
+### Full 50-PDF KZ Golden Set Benchmark (`v3`, `seed=42`)
+
+| Metric | Measured Value |
+| --- | --- |
+| Documents | **50** (`processed=47`, `quarantined=3`, `failed=0`) |
+| Extraction success rate | **100.0%** |
+| Guardrail accuracy (`prompt_injection`) | **100.0%** (3/3 blocked before LLM call) |
+| Overall field accuracy | **99.2%** (16/17 tracked fields at **100.0%**) |
+| `vat_mode` accuracy | **87.2%** (41/47 — all 6 misses confused `zero_0` with `exempt`) |
+| Validation exact match | **93.6%** (44/47) |
+| Latency (avg / p50 / p95) | **13.9 s / 14.2 s / 16.7 s** |
+| Tokens / Est. cost | prompt `37,058`, completion `25,511` / **`$0.00000`** |
+
+**Scenario Recall:** `valid` (27/30 exact validation, 26/30 all fields), `total_mismatch` (5/5 detected, 17/17 fields), `vat_mismatch` (5/5 detected, 17/17 fields), `date_order_invalid` (4/4 detected), `invalid_bin_or_iban` (3/3 detected), `prompt_injection` (3/3 quarantined).
+
+**Known Limitations (next improvements):**
+- All 6 `vat_mode` misses are `zero_0` (`НДС (0%)`) predicted as `exempt` (`Без НДС`).
+- Three `valid` documents (`KZ_INV_001`, `003`, `027`) scored `17/17` on tracked fields yet failed `validation_exact_match`, pointing to untracked line-item fields (`quantity` / `unit_price`) that should be added to field-level evals next.
 
 ## Roadmap
 

@@ -16,7 +16,7 @@ from reportlab.pdfgen import canvas
 from invoice_intelligence.config import Settings
 from invoice_intelligence.dataset import generate_dataset
 from invoice_intelligence.evals import check_thresholds, compare_invoices, evaluate_dataset
-from invoice_intelligence.extractor import LLMExtractor
+from invoice_intelligence.extractor import LLMExtractor, build_extraction_schema
 from invoice_intelligence.kz_rules import generate_valid_kz_bin_iin, generate_valid_kz_iban
 from invoice_intelligence.pipeline import InvoicePipeline
 from invoice_intelligence.schemas import Invoice, LineItem, Party
@@ -281,3 +281,22 @@ def test_eval_suite_end_to_end_on_generated_golden_set(tmp_path: Path) -> None:
     )
     failures = check_thresholds(degraded, min_field_accuracy=0.85, min_guardrail_accuracy=1.0)
     assert len(failures) == 2
+
+
+def test_extraction_schema_requires_all_fields_and_strips_defaults() -> None:
+    schema = build_extraction_schema(allow_pii_placeholders=False)
+    assert {"delivery_date", "due_date", "vat_mode", "currency"} <= set(schema["required"])
+    assert schema["additionalProperties"] is False
+
+    defs = schema["$defs"]
+    assert {"iban", "address"} <= set(defs["Party"]["required"])
+    assert defs["Party"]["additionalProperties"] is False
+    assert defs["LineItem"]["additionalProperties"] is False
+
+    for obj in (schema, defs["Party"], defs["LineItem"]):
+        for prop in obj["properties"].values():
+            assert "default" not in prop
+
+    assert "Дата поставки" in schema["properties"]["delivery_date"]["description"]
+    assert "Срок оплаты" in schema["properties"]["due_date"]["description"]
+    assert "zero_0" in schema["properties"]["vat_mode"]["description"]

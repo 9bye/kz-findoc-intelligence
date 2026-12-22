@@ -54,11 +54,38 @@ class ExtractionResult(BaseModel):
     attempts: int
 
 
+_ROOT_FIELD_DESCRIPTIONS: dict[str, str] = {
+    "delivery_date": "Дата поставки (YYYY-MM-DD) or null if absent",
+    "due_date": "Срок оплаты (YYYY-MM-DD) or null if absent",
+    "vat_mode": "standard_12 for НДС (12%), zero_0 for НДС (0%), exempt for Без НДС",
+}
+
+
 def build_extraction_schema(allow_pii_placeholders: bool = False) -> dict[str, Any]:
-    """Build JSON Schema for Invoice extraction, optionally relaxing BIN/IBAN patterns."""
+    """Build strict JSON Schema forcing explicit emission of every Invoice field."""
     schema = copy.deepcopy(Invoice.model_json_schema())
+    defs = schema.get("$defs", {})
+
+    # Require every field, forbid extra keys, and strip defaults so Ollama's
+    # grammar-constrained decoding does not skip optional fields or default to null.
+    object_schemas = [schema, *(obj for obj in defs.values() if isinstance(obj, dict))]
+    for obj in object_schemas:
+        props = obj.get("properties")
+        if not isinstance(props, dict):
+            continue
+        obj["required"] = list(props.keys())
+        obj["additionalProperties"] = False
+        for prop in props.values():
+            if isinstance(prop, dict):
+                prop.pop("default", None)
+
+    root_props = schema.get("properties", {})
+    for field_name, desc in _ROOT_FIELD_DESCRIPTIONS.items():
+        if isinstance(root_props.get(field_name), dict):
+            root_props[field_name]["description"] = desc
+
     if allow_pii_placeholders:
-        party_props = schema.get("$defs", {}).get("Party", {}).get("properties", {})
+        party_props = defs.get("Party", {}).get("properties", {})
         for field_name in ("bin_iin", "iban"):
             prop = party_props.get(field_name)
             if not isinstance(prop, dict):
