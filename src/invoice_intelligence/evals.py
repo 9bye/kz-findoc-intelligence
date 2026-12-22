@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -261,6 +262,8 @@ def check_thresholds(
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Run invoice extraction evals on KZ golden set.")
     parser.add_argument("--dataset", type=Path, default=Path("data/golden_set"))
     parser.add_argument("--provider", choices=("local", "openai"), default=None)

@@ -58,6 +58,22 @@ uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b 
 uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b --limit 50 --output reports/eval_qwen3b_full.json
 ```
 
+## Live Smoke Benchmark (`qwen2.5:3b`, GTX 1650 Ti 4 GB VRAM, 5 PDFs)
+
+Local inference runs **100% on GPU** (`2.2 GB` VRAM, `$0.00` cost, `~13.1 s` avg latency per invoice).
+
+| Metric | `v1` (zero-shot) | `v2` (RU label mapping) |
+| --- | --- | --- |
+| Extraction success rate | 100.0% | 100.0% |
+| Guardrail accuracy | 100.0% | 100.0% |
+| Overall field accuracy | 84.7% | **87.1%** |
+| Validation exact match | 40.0% | **60.0%** |
+| `line_items_count` / `totals` | 80.0% | **100.0%** |
+| `delivery_date` / `due_date` | 0.0% | 0.0% *(schema quirk below)* |
+| Avg latency | 14.5 s | **13.1 s** |
+
+**Known finding from `v2` error analysis:** Pydantic v2 emits `default: null` + `anyOf` for optional `date | None` fields (`delivery_date`, `due_date`), which causes Ollama's grammar-constrained decoding to consistently output `null` even when both dates are clearly present in the PDF text. Fixing `build_extraction_schema()` (and running the full 50-PDF benchmark) is the next iteration.
+
 ## Roadmap
 
 - **Phase 0–1 (Done):** KZ schemas, `pypdf` parser, PII masking, prompt-injection guardrails, deterministic `InvoiceValidator`, reproducible 50-PDF KZ golden set, `pytest` suite, and GitHub Actions CI.

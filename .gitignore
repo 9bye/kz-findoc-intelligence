@@ -16,5 +16,6 @@ wheels/
 .coverage
 htmlcov/
 
-# Generated evaluation datasets
+# Generated evaluation datasets & local reports
 data/golden_set/
+reports/
