@@ -138,3 +138,76 @@ def test_bin_iban_and_duplicate_rules() -> None:
     # Duplicate is a warning, so invoice content itself remains structurally valid.
     assert dup_only.is_valid is True
     assert [d.code for d in dup_only.discrepancies] == ["DUPLICATE_DOCUMENT"]
+
+
+def test_inclusive_kz_vat_12_and_16_modes() -> None:
+    validator = InvoiceValidator()
+
+    inc12 = _valid_invoice(
+        line_items=[
+            LineItem(
+                description="Услуга с НДС 12%",
+                quantity=Decimal("1"),
+                unit_price=Decimal("112000.00"),
+                line_total=Decimal("112000.00"),
+            )
+        ],
+        subtotal=Decimal("112000.00"),
+        vat_mode="included_12",
+        vat_amount=Decimal("12000.00"),
+        total_amount=Decimal("112000.00"),
+    )
+    assert validator.validate(inc12).is_valid is True
+
+    inc16 = _valid_invoice(
+        line_items=[
+            LineItem(
+                description="Консультационные услуги (НДС 16%)",
+                quantity=Decimal("1"),
+                unit_price=Decimal("149400.00"),
+                line_total=Decimal("149400.00"),
+            )
+        ],
+        subtotal=Decimal("149400.00"),
+        vat_mode="included_16",
+        vat_amount=Decimal("20606.90"),
+        total_amount=Decimal("149400.00"),
+    )
+    assert validator.validate(inc16).is_valid is True
+
+    bad_inc16 = inc16.model_copy(update={"vat_amount": Decimal("5000.00")})
+    assert "VAT_MISMATCH" in {d.code for d in validator.validate(bad_inc16).discrepancies}
+
+
+def test_international_invoice_skips_kz_bin_iban_and_supports_other_tax() -> None:
+    validator = InvoiceValidator()
+    eu_invoice = Invoice(
+        invoice_number="993548900",
+        invoice_date=date(2014, 4, 19),
+        currency="EUR",
+        supplier=Party(name="Coolblue B.V.", bin_iin=None, iban="NL50INGB0683251309"),
+        buyer=Party(name="Pino Bluebird", bin_iin=None, iban=None),
+        line_items=[
+            LineItem(
+                description="Apple iPad Air",
+                quantity=Decimal("1"),
+                unit_price=Decimal("593.36"),
+                line_total=Decimal("593.36"),
+            )
+        ],
+        subtotal=Decimal("593.36"),
+        vat_mode="other_tax",
+        vat_amount=Decimal("124.61"),
+        total_amount=Decimal("717.97"),
+    )
+    report = validator.validate(eu_invoice)
+    assert report.is_valid is True
+    assert report.discrepancies == []
+
+    # Missing BIN on a KZT invoice still raises INVALID_SUPPLIER_BIN.
+    kz_missing_bin = _valid_invoice(
+        supplier=Party(name="ТОО Без БИН", bin_iin=None, iban=None),
+    )
+    assert "INVALID_SUPPLIER_BIN" in {
+        d.code for d in validator.validate(kz_missing_bin).discrepancies
+    }

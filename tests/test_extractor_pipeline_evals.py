@@ -300,3 +300,121 @@ def test_extraction_schema_requires_all_fields_and_strips_defaults() -> None:
     assert "Дата поставки" in schema["properties"]["delivery_date"]["description"]
     assert "Срок оплаты" in schema["properties"]["due_date"]["description"]
     assert "zero_0" in schema["properties"]["vat_mode"]["description"]
+    assert "included_16" in schema["properties"]["vat_mode"]["description"]
+    assert "12-digit KZ BIN/IIN" in defs["Party"]["properties"]["bin_iin"]["description"]
+
+
+def test_ood_manifest_parsers() -> None:
+    from invoice_intelligence.eval_ood import parse_manifest_date, parse_manifest_money
+
+    assert parse_manifest_date("15.01.2026") == date(2026, 1, 15)
+    assert parse_manifest_date("«15» мая 2026 ж/г") == date(2026, 5, 15)
+    assert parse_manifest_date("August 3, 2014") == date(2014, 8, 3)
+    assert parse_manifest_date("02 Juillet 2015") == date(2015, 7, 2)
+    assert parse_manifest_date("20-10-2015") == date(2015, 10, 20)
+    assert parse_manifest_date(None) is None
+
+    assert parse_manifest_money("1 851 561,50") == Decimal("1851561.50")
+    assert parse_manifest_money("≈ € 124,61 (BTW 21%)") == Decimal("124.61")
+    assert parse_manifest_money("Rs 319.00") == Decimal("319.00")
+    assert parse_manifest_money("$127.50") == Decimal("127.50")
+    assert parse_manifest_money(None) is None
+
+
+def test_evaluate_ood_offline_handles_text_scan_and_failure(tmp_path: Path) -> None:
+    from invoice_intelligence.eval_ood import evaluate_ood
+
+    sample = _sample_invoice()
+    kz_pdf = tmp_path / "kz_01_sample.pdf"
+    kz_pdf.write_bytes(
+        _make_pdf_bytes(
+            [
+                f"Invoice {sample.invoice_number} Date {sample.invoice_date}",
+                f"Supplier {sample.supplier.name} BIN {sample.supplier.bin_iin}",
+                "Total 112000.00 KZT VAT 12000.00",
+            ]
+        )
+    )
+    # Blank page PDF simulates an image-only scan with zero text layer.
+    scan_pdf = tmp_path / "kz_07_scan.pdf"
+    scan_pdf.write_bytes(_make_pdf_bytes([]))
+
+    int_pdf = tmp_path / "int_10_fail.pdf"
+    int_pdf.write_bytes(
+        _make_pdf_bytes(
+            [
+                "Invoice 42183017 Date August 3, 2014 Amazon Web Services",
+                "Total Amount Due $4.11 USD Bill To Client Address Line",
+            ]
+        )
+    )
+
+    manifest = {
+        "items": [
+            {
+                "filename": kz_pdf.name,
+                "is_scan": False,
+                "invoice_number": sample.invoice_number,
+                "invoice_date": str(sample.invoice_date),
+                "supplier_name": sample.supplier.name,
+                "supplier_bin": sample.supplier.bin_iin,
+                "total_amount": "112 000,00",
+                "vat_amount": "12 000,00",
+                "currency": "KZT",
+            },
+            {
+                "filename": scan_pdf.name,
+                "is_scan": True,
+                "invoice_number": "SCAN-1",
+                "invoice_date": "15.05.2026",
+                "supplier_name": "Scan Co",
+                "supplier_bin": None,
+                "total_amount": "1000",
+                "vat_amount": None,
+                "currency": "KZT",
+            },
+            {
+                "filename": int_pdf.name,
+                "is_scan": False,
+                "invoice_number": "42183017",
+                "invoice_date": "August 3, 2014",
+                "supplier_name": "Amazon Web Services",
+                "supplier_bin": None,
+                "total_amount": "4.11",
+                "vat_amount": None,
+                "currency": "USD",
+            },
+        ]
+    }
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        if sample.invoice_number in body["messages"][1]["content"]:
+            return httpx.Response(
+                200,
+                json={
+                    "message": {"content": sample.model_dump_json()},
+                    "prompt_eval_count": 100,
+                    "eval_count": 80,
+                },
+            )
+        return httpx.Response(200, json={"message": {"content": "not json"}})
+
+    settings = Settings(_env_file=None, llm_provider="local", ollama_model="qwen2.5:3b")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        pipeline = InvoicePipeline(
+            settings=settings,
+            extractor=LLMExtractor(
+                settings=settings, http_client=client, max_attempts=1, retry_wait_seconds=0
+            ),
+        )
+        report = evaluate_ood(tmp_path, model="qwen2.5:3b", pipeline=pipeline)
+
+    assert report["scan_detection_accuracy"] == 1.0
+    assert report["groups"]["kz_text"]["processed"] == 1
+    assert report["groups"]["kz_text"]["field_accuracy_on_processed"] == 1.0
+    assert report["groups"]["kz_scan"]["scan_detected"] == 1
+    assert report["groups"]["international"]["failed"] == 1

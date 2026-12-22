@@ -100,11 +100,13 @@ def test_party_and_invoice_schema_contracts() -> None:
     assert contract.governing_law == "Republic of Kazakhstan"
 
 
-def test_party_rejects_non_digit_bin_and_bad_iban() -> None:
+def test_party_supports_international_and_rejects_empty_name() -> None:
+    eu_party = Party(name="Coolblue B.V.", bin_iin=None, iban="NL50INGB0683251309")
+    assert eu_party.bin_iin is None
+    assert eu_party.iban == "NL50INGB0683251309"
+
     with pytest.raises(ValidationError):
-        Party(name="Bad Co", bin_iin="1234567890AB")
-    with pytest.raises(ValidationError):
-        Party(name="Bad Co", bin_iin="123456789012", iban="US00BAD")
+        Party(name="")
 
 
 def test_settings_defaults() -> None:

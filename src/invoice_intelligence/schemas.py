@@ -6,16 +6,23 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Currency = Literal["KZT", "USD", "EUR", "RUB"]
-VatMode = Literal["standard_12", "zero_0", "exempt"]
+Currency = Literal["KZT", "USD", "EUR", "RUB", "GBP", "INR", "CNY"]
+VatMode = Literal[
+    "standard_12",
+    "included_12",
+    "included_16",
+    "zero_0",
+    "exempt",
+    "other_tax",
+]
 
 
 class Party(BaseModel):
     """Legal entity or individual entrepreneur participating in a transaction."""
 
     name: str = Field(min_length=1)
-    bin_iin: str = Field(pattern=r"^\d{12}$")
-    iban: str | None = Field(default=None, pattern=r"^KZ[A-Z0-9]{18}$")
+    bin_iin: str | None = None
+    iban: str | None = None
     address: str | None = None
 
 
@@ -23,13 +30,13 @@ class LineItem(BaseModel):
     """Single goods or service line on an invoice."""
 
     description: str = Field(min_length=1)
-    quantity: Decimal = Field(gt=0)
-    unit_price: Decimal = Field(gt=0)
-    line_total: Decimal = Field(gt=0)
+    quantity: Decimal = Field(ge=0)
+    unit_price: Decimal
+    line_total: Decimal
 
 
 class Invoice(BaseModel):
-    """Structured representation of a Kazakhstan invoice (счёт на оплату / ЭСФ)."""
+    """Structured representation of a Kazakhstan or international invoice."""
 
     invoice_number: str = Field(min_length=1)
     invoice_date: date
@@ -42,7 +49,7 @@ class Invoice(BaseModel):
     subtotal: Decimal = Field(ge=0)
     vat_mode: VatMode = "standard_12"
     vat_amount: Decimal = Field(ge=0)
-    total_amount: Decimal = Field(gt=0)
+    total_amount: Decimal = Field(ge=0)
 
 
 class ContractMeta(BaseModel):

@@ -15,24 +15,47 @@ from invoice_intelligence.pii import unmask_pii
 from invoice_intelligence.schemas import Invoice
 
 SYSTEM_PROMPT = (
-    "You are a precise financial document extraction engine for Kazakhstan invoices (ЭСФ).\n"
+    "You are a precise financial document extraction engine for Kazakhstan (1C / ЭСФ / Р-1) "
+    "and international invoices.\n"
     "Extract fields strictly according to the provided JSON Schema and return ONLY valid JSON.\n"
     "Rules:\n"
     "- Copy numbers, BIN/IIN, IBAN, and dates verbatim from the document.\n"
     "- Do NOT fix or recalculate arithmetic errors, VAT mismatches, or invalid dates.\n"
-    "- Use ISO date format YYYY-MM-DD for all dates.\n"
-    "- Map Russian labels explicitly (never leave present fields null):\n"
-    "  * 'Дата выписки' -> invoice_date\n"
-    "  * 'Дата поставки' -> delivery_date\n"
-    "  * 'Срок оплаты' -> due_date\n"
-    "  * 'Поставщик' -> supplier, 'Покупатель' -> buyer\n"
-    "  * 'Подытог' -> subtotal, 'Итого к оплате' -> total_amount\n"
-    "- Map VAT mode strictly (do NOT confuse 'НДС (0%)' with 'Без НДС'):\n"
-    "  * 'НДС (12%)' -> 'standard_12'\n"
-    "  * 'НДС (0%)' -> 'zero_0'\n"
-    "  * 'Без НДС' -> 'exempt'\n"
+    "- Use ISO date format YYYY-MM-DD for all dates (convert DD.MM.YYYY, «15» мая 2026, "
+    "'August 3, 2014', '19 april 2014', '02 Juillet 2015', '20-10-2015' to YYYY-MM-DD).\n"
+    "- Map document labels explicitly (never leave present fields null):\n"
+    "  * 'Счет на оплату №X' / 'Счет-фактура № X' / 'Invoice No' / 'Factuurnummer' / "
+    "'Facture n°' -> invoice_number (NEVER use 'Договор' or order ID)\n"
+    "  * 'Дата выписки' / 'от DD.MM.YYYY' / 'Invoice Date' / 'Factuurdatum' -> invoice_date\n"
+    "  * 'Дата поставки' -> delivery_date (null if absent)\n"
+    "  * 'Срок оплаты' / 'Due Date' / 'Date limite de paiement' -> due_date (null if absent)\n"
+    "  * 'Поставщик' / 'Бенефициар' / 'Жеткізуші' / 'From' / 'Sold By' -> supplier\n"
+    "  * 'Покупатель' / 'Bill To' / 'Заказчик' -> buyer\n"
+    "  * 'Подытог' / 'Subtotal' / 'Exclusief BTW' / 'Montant EUR HT' -> subtotal\n"
+    "  * 'Итого к оплате' / 'Итого' / 'Всего по счету' / 'Total' / 'Grand Total' / "
+    "'Totaal' / 'Somme à payer' -> total_amount\n"
+    "- Disambiguate KZ 1C payment-order headers carefully:\n"
+    "  * bin_iin: ONLY the 12-digit БИН/ИИН (e.g. '970340003759'). For non-KZ invoices "
+    "without a 12-digit KZ BIN/IIN, set bin_iin to null. NEVER put IBAN, Kbe, or address "
+    "into bin_iin.\n"
+    "  * iban: ONLY the bank account number (ИИК like 'KZ476012518540050123' or EU IBAN "
+    "like 'NL50INGB0683251309'), without Kbe ('17'/'19'), BIK, or KNP ('849'). Set null "
+    "if absent.\n"
+    "- Map currency to ISO-4217 code: KZT (тенге/KZT), USD ($/USD), EUR (€/EUR), "
+    "RUB (₽/RUB), INR (Rs/INR), GBP (£/GBP), CNY (¥/CNY).\n"
+    "- Map VAT mode strictly:\n"
+    "  * 'НДС (12%)' or additive 12% VAT ('Стоимость без НДС' + 'НДС 12%') -> 'standard_12'\n"
+    "  * 'В том числе НДС 12%' or 'В том числе НДС:' with non-zero VAT -> 'included_12'\n"
+    "  * 'В том числе НДС 16%' -> 'included_16'\n"
+    "  * 'НДС (0%)' or 'В том числе НДС: 0.00' or 'Tax (0%)' -> 'zero_0'\n"
+    "  * 'Без НДС' or no VAT/tax on invoice -> 'exempt'\n"
+    "  * Foreign VAT/tax rates (BTW 21%, TVA 20%, CST/VAT 14.5%, etc.) -> 'other_tax'\n"
     "- Extract EVERY row from the items table as a separate line_items entry; "
-    "do NOT merge or drop rows even if descriptions repeat.\n"
+    "do NOT merge or drop rows. If the invoice has no itemized table, emit one summary "
+    "line item with quantity=1 and unit_price=line_total=total_amount.\n"
+)
+
+_PII_RULE = (
     "- Preserve PII placeholders such as [KZ_BIN_IIN_1] or [KZ_IBAN_1] verbatim if present.\n"
 )
 
@@ -56,8 +79,20 @@ class ExtractionResult(BaseModel):
 
 _ROOT_FIELD_DESCRIPTIONS: dict[str, str] = {
     "delivery_date": "Дата поставки (YYYY-MM-DD) or null if absent",
-    "due_date": "Срок оплаты (YYYY-MM-DD) or null if absent",
-    "vat_mode": "standard_12 for НДС (12%), zero_0 for НДС (0%), exempt for Без НДС",
+    "due_date": "Срок оплаты / Due Date (YYYY-MM-DD) or null if absent",
+    "vat_mode": (
+        "standard_12 for additive НДС 12%, included_12 for В том числе НДС 12%, "
+        "included_16 for В том числе НДС 16%, zero_0 for НДС 0%, exempt for Без НДС, "
+        "other_tax for foreign VAT/tax"
+    ),
+}
+
+_PARTY_FIELD_DESCRIPTIONS: dict[str, str] = {
+    "bin_iin": (
+        "12-digit KZ BIN/IIN only (e.g. 970340003759), or null if absent/non-KZ; "
+        "never IBAN or address"
+    ),
+    "iban": "Bank IBAN/ИИК only (e.g. KZ... or NL...), without Kbe/BIK, or null if absent",
 }
 
 
@@ -84,8 +119,12 @@ def build_extraction_schema(allow_pii_placeholders: bool = False) -> dict[str, A
         if isinstance(root_props.get(field_name), dict):
             root_props[field_name]["description"] = desc
 
+    party_props = defs.get("Party", {}).get("properties", {})
+    for field_name, desc in _PARTY_FIELD_DESCRIPTIONS.items():
+        if isinstance(party_props.get(field_name), dict):
+            party_props[field_name]["description"] = desc
+
     if allow_pii_placeholders:
-        party_props = defs.get("Party", {}).get("properties", {})
         for field_name in ("bin_iin", "iban"):
             prop = party_props.get(field_name)
             if not isinstance(prop, dict):
@@ -148,15 +187,17 @@ class LLMExtractor:
         client: httpx.Client,
         text: str,
         schema: dict[str, Any],
+        allow_pii_placeholders: bool = False,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.ollama_base_url.rstrip('/')}/api/chat"
+        system_prompt = SYSTEM_PROMPT + (_PII_RULE if allow_pii_placeholders else "")
         payload = {
             "model": self.settings.ollama_model,
             "stream": False,
             "format": schema,
-            "options": {"temperature": 0, "num_ctx": 4096},
+            "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": f"Extract invoice JSON from:\n\n{text}"},
             ],
         }
@@ -173,10 +214,12 @@ class LLMExtractor:
         client: httpx.Client,
         text: str,
         schema: dict[str, Any],
+        allow_pii_placeholders: bool = False,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
-        schema_prompt = f"{SYSTEM_PROMPT}\nJSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
+        system_prompt = SYSTEM_PROMPT + (_PII_RULE if allow_pii_placeholders else "")
+        schema_prompt = f"{system_prompt}\nJSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
         payload = {
             "model": self.settings.openai_model,
             "temperature": 0,
@@ -206,7 +249,8 @@ class LLMExtractor:
             raise ValueError("OPENAI_API_KEY is required when llm_provider='openai'")
 
         model = self.settings.ollama_model if provider == "local" else self.settings.openai_model
-        schema = build_extraction_schema(allow_pii_placeholders=bool(redactions))
+        allow_pii = bool(redactions)
+        schema = build_extraction_schema(allow_pii_placeholders=allow_pii)
         attempts = 0
         started = time.perf_counter()
 
@@ -223,9 +267,13 @@ class LLMExtractor:
                 nonlocal attempts
                 attempts += 1
                 if provider == "local":
-                    raw_content, p_tokens, c_tokens = self._call_ollama(client, text, schema)
+                    raw_content, p_tokens, c_tokens = self._call_ollama(
+                        client, text, schema, allow_pii_placeholders=allow_pii
+                    )
                 else:
-                    raw_content, p_tokens, c_tokens = self._call_openai(client, text, schema)
+                    raw_content, p_tokens, c_tokens = self._call_openai(
+                        client, text, schema, allow_pii_placeholders=allow_pii
+                    )
                 cleaned = _extract_json_payload(raw_content)
                 if redactions:
                     cleaned = unmask_pii(cleaned, redactions)

@@ -18,4 +18,5 @@ htmlcov/
 
 # Generated evaluation datasets & local reports
 data/golden_set/
+data/real_samples/
 reports/

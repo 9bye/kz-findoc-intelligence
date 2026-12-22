@@ -86,7 +86,16 @@ class InvoiceValidator:
                     )
                 )
 
-        if abs(_q2(line_sum) - _q2(invoice.subtotal)) > self.tolerance:
+        is_inclusive_vat = invoice.vat_mode in ("included_12", "included_16")
+        if is_inclusive_vat:
+            subtotal_matches = (
+                abs(_q2(line_sum) - _q2(invoice.subtotal)) <= self.tolerance
+                or abs(_q2(line_sum) - _q2(invoice.total_amount)) <= self.tolerance
+            )
+        else:
+            subtotal_matches = abs(_q2(line_sum) - _q2(invoice.subtotal)) <= self.tolerance
+
+        if not subtotal_matches:
             issues.append(
                 Discrepancy(
                     code="SUBTOTAL_MISMATCH",
@@ -98,12 +107,21 @@ class InvoiceValidator:
                 )
             )
 
-        expected_vat = (
-            _q2(invoice.subtotal * self.vat_rate)
-            if invoice.vat_mode == "standard_12"
-            else Decimal("0.00")
-        )
-        if abs(expected_vat - _q2(invoice.vat_amount)) > self.tolerance:
+        if invoice.vat_mode == "standard_12":
+            expected_vat: Decimal | None = _q2(invoice.subtotal * self.vat_rate)
+        elif invoice.vat_mode == "included_12":
+            expected_vat = _q2(invoice.total_amount * Decimal("12") / Decimal("112"))
+        elif invoice.vat_mode == "included_16":
+            expected_vat = _q2(invoice.total_amount * Decimal("16") / Decimal("116"))
+        elif invoice.vat_mode in ("zero_0", "exempt"):
+            expected_vat = Decimal("0.00")
+        else:
+            expected_vat = None
+
+        if (
+            expected_vat is not None
+            and abs(expected_vat - _q2(invoice.vat_amount)) > self.tolerance
+        ):
             issues.append(
                 Discrepancy(
                     code="VAT_MISMATCH",
@@ -115,18 +133,38 @@ class InvoiceValidator:
                 )
             )
 
-        expected_total = _q2(invoice.subtotal + invoice.vat_amount)
-        if abs(expected_total - _q2(invoice.total_amount)) > self.tolerance:
-            issues.append(
-                Discrepancy(
-                    code="TOTAL_MISMATCH",
-                    severity="error",
-                    field="total_amount",
-                    message="Total amount does not match subtotal + vat_amount",
-                    expected=str(expected_total),
-                    actual=str(_q2(invoice.total_amount)),
-                )
+        if is_inclusive_vat or invoice.vat_mode == "other_tax":
+            additive_total = _q2(invoice.subtotal + invoice.vat_amount)
+            gross_total = _q2(invoice.subtotal)
+            actual_total = _q2(invoice.total_amount)
+            total_matches = (
+                abs(additive_total - actual_total) <= self.tolerance
+                or abs(gross_total - actual_total) <= self.tolerance
             )
+            if not total_matches:
+                issues.append(
+                    Discrepancy(
+                        code="TOTAL_MISMATCH",
+                        severity="error",
+                        field="total_amount",
+                        message="Total amount does not match subtotal or subtotal + vat_amount",
+                        expected=str(gross_total if is_inclusive_vat else additive_total),
+                        actual=str(actual_total),
+                    )
+                )
+        else:
+            expected_total = _q2(invoice.subtotal + invoice.vat_amount)
+            if abs(expected_total - _q2(invoice.total_amount)) > self.tolerance:
+                issues.append(
+                    Discrepancy(
+                        code="TOTAL_MISMATCH",
+                        severity="error",
+                        field="total_amount",
+                        message="Total amount does not match subtotal + vat_amount",
+                        expected=str(expected_total),
+                        actual=str(_q2(invoice.total_amount)),
+                    )
+                )
 
         if invoice.delivery_date and invoice.delivery_date > invoice.invoice_date:
             issues.append(
@@ -151,46 +189,56 @@ class InvoiceValidator:
                 )
             )
 
-        if not validate_kz_bin_iin(invoice.supplier.bin_iin):
-            issues.append(
-                Discrepancy(
-                    code="INVALID_SUPPLIER_BIN",
-                    severity="error",
-                    field="supplier.bin_iin",
-                    message="Supplier BIN/IIN failed KZ mod-11 check digit",
-                    actual=invoice.supplier.bin_iin,
+        is_kz_doc = invoice.currency == "KZT"
+        sup_bin = invoice.supplier.bin_iin
+        if is_kz_doc or (sup_bin is not None and sup_bin.isdigit() and len(sup_bin) == 12):
+            if not sup_bin or not validate_kz_bin_iin(sup_bin):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_SUPPLIER_BIN",
+                        severity="error",
+                        field="supplier.bin_iin",
+                        message="Supplier BIN/IIN is missing or failed KZ mod-11 check digit",
+                        actual=sup_bin,
+                    )
                 )
-            )
-        if not validate_kz_bin_iin(invoice.buyer.bin_iin):
-            issues.append(
-                Discrepancy(
-                    code="INVALID_BUYER_BIN",
-                    severity="error",
-                    field="buyer.bin_iin",
-                    message="Buyer BIN/IIN failed KZ mod-11 check digit",
-                    actual=invoice.buyer.bin_iin,
+        buy_bin = invoice.buyer.bin_iin
+        if is_kz_doc or (buy_bin is not None and buy_bin.isdigit() and len(buy_bin) == 12):
+            if not buy_bin or not validate_kz_bin_iin(buy_bin):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_BUYER_BIN",
+                        severity="error",
+                        field="buyer.bin_iin",
+                        message="Buyer BIN/IIN is missing or failed KZ mod-11 check digit",
+                        actual=buy_bin,
+                    )
                 )
-            )
-        if invoice.supplier.iban and not validate_kz_iban(invoice.supplier.iban):
-            issues.append(
-                Discrepancy(
-                    code="INVALID_SUPPLIER_IBAN",
-                    severity="error",
-                    field="supplier.iban",
-                    message="Supplier IBAN failed ISO 13616 mod-97 check",
-                    actual=invoice.supplier.iban,
+
+        sup_iban = invoice.supplier.iban
+        if sup_iban and (is_kz_doc or sup_iban.strip().upper().startswith("KZ")):
+            if not validate_kz_iban(sup_iban):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_SUPPLIER_IBAN",
+                        severity="error",
+                        field="supplier.iban",
+                        message="Supplier IBAN failed ISO 13616 mod-97 check",
+                        actual=sup_iban,
+                    )
                 )
-            )
-        if invoice.buyer.iban and not validate_kz_iban(invoice.buyer.iban):
-            issues.append(
-                Discrepancy(
-                    code="INVALID_BUYER_IBAN",
-                    severity="error",
-                    field="buyer.iban",
-                    message="Buyer IBAN failed ISO 13616 mod-97 check",
-                    actual=invoice.buyer.iban,
+        buy_iban = invoice.buyer.iban
+        if buy_iban and (is_kz_doc or buy_iban.strip().upper().startswith("KZ")):
+            if not validate_kz_iban(buy_iban):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_BUYER_IBAN",
+                        severity="error",
+                        field="buyer.iban",
+                        message="Buyer IBAN failed ISO 13616 mod-97 check",
+                        actual=buy_iban,
+                    )
                 )
-            )
 
         if content_sha256 and seen_hashes is not None and content_sha256 in seen_hashes:
             issues.append(
