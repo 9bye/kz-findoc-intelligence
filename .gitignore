@@ -6,6 +6,17 @@ dist/
 wheels/
 *.egg-info
 
-# Virtual environments
-.venv
+# Virtual environments & secrets
+.venv/
 .env
+
+# Testing & linting caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated evaluation datasets & local reports
+data/golden_set/
+data/real_samples/
+reports/
