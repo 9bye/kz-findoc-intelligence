@@ -1,8 +1,12 @@
 """Repository for atomic persistence of documents, items, validations, and LLM runs."""
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,6 +21,13 @@ from invoice_intelligence.pipeline import PipelineResult
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _truncate_filename(filename: str, max_len: int = 255) -> str:
+    cleaned = filename.replace("\r", "").replace("\n", "").strip() or "document.pdf"
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[:max_len]
 
 
 def _document_load_options():
@@ -78,6 +89,84 @@ class DocumentRepository:
         rows = list((await session.execute(stmt)).scalars().all())
         return rows, total
 
+    async def create_or_get_by_sha256(
+        self,
+        session: AsyncSession,
+        *,
+        filename: str,
+        content_sha256: str,
+        page_count: int,
+        is_scanned_likely: bool,
+        scanned_page_numbers: list[int] | None = None,
+        status: str = "pending",
+    ) -> tuple[DocumentRecord, bool]:
+        """Atomically insert a document or return the existing row on SHA-256 conflict.
+
+        Uses dialect-specific ``ON CONFLICT DO NOTHING`` (PostgreSQL & SQLite) with
+        ``IntegrityError`` rollback fallback so concurrent identical uploads never fail
+        with HTTP 500.
+
+        Returns ``(record, created)`` where ``created`` is True only for the winning insert.
+        """
+        safe_name = _truncate_filename(filename, 255)
+        scanned_pages = list(scanned_page_numbers or [])
+        dialect = session.get_bind().dialect.name
+
+        for _ in range(3):
+            now = _utcnow()
+            values = {
+                "id": str(uuid4()),
+                "filename": safe_name,
+                "content_sha256": content_sha256,
+                "page_count": page_count,
+                "is_scanned_likely": is_scanned_likely,
+                "scanned_pages_json": scanned_pages,
+                "status": status,
+                "created_at": now,
+                "updated_at": now,
+            }
+            try:
+                if dialect == "postgresql":
+                    stmt = (
+                        pg_insert(DocumentRecord)
+                        .values(**values)
+                        .on_conflict_do_nothing(index_elements=["content_sha256"])
+                        .returning(DocumentRecord.id)
+                    )
+                    inserted_id = (await session.execute(stmt)).scalar_one_or_none()
+                elif dialect == "sqlite":
+                    stmt = (
+                        sqlite_insert(DocumentRecord)
+                        .values(**values)
+                        .on_conflict_do_nothing(index_elements=["content_sha256"])
+                        .returning(DocumentRecord.id)
+                    )
+                    inserted_id = (await session.execute(stmt)).scalar_one_or_none()
+                else:
+                    record = DocumentRecord(**values)
+                    session.add(record)
+                    await session.flush()
+                    inserted_id = record.id
+
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+                existing = await self.get_by_sha256(session, content_sha256)
+                if existing is not None:
+                    return existing, False
+                continue
+
+            if inserted_id is not None:
+                loaded = await self.get_by_id(session, inserted_id)
+                if loaded is not None:
+                    return loaded, True
+
+            existing = await self.get_by_sha256(session, content_sha256)
+            if existing is not None:
+                return existing, False
+
+        raise RuntimeError("Failed to atomically create or retrieve document record.")
+
     async def create_document(
         self,
         session: AsyncSession,
@@ -86,20 +175,36 @@ class DocumentRepository:
         content_sha256: str,
         page_count: int,
         is_scanned_likely: bool,
+        scanned_page_numbers: list[int] | None = None,
         status: str = "pending",
     ) -> DocumentRecord:
-        """Insert a new document row and commit immediately."""
-        record = DocumentRecord(
+        """Backward-compatible wrapper returning the created or existing DocumentRecord."""
+        record, _ = await self.create_or_get_by_sha256(
+            session,
             filename=filename,
             content_sha256=content_sha256,
             page_count=page_count,
             is_scanned_likely=is_scanned_likely,
+            scanned_page_numbers=scanned_page_numbers,
             status=status,
         )
-        session.add(record)
-        await session.commit()
-        await session.refresh(record)
         return record
+
+    async def claim_retry(
+        self,
+        session: AsyncSession,
+        doc_id: str,
+        allowed_statuses: tuple[str, ...] = ("failed", "scanned_needs_ocr"),
+    ) -> bool:
+        """Atomically transition a retryable document back to ``pending``."""
+        stmt = (
+            update(DocumentRecord)
+            .where(DocumentRecord.id == doc_id, DocumentRecord.status.in_(allowed_statuses))
+            .values(status="pending", error_message=None, updated_at=_utcnow())
+        )
+        result = await session.execute(stmt)
+        await session.commit()
+        return (result.rowcount or 0) == 1
 
     async def mark_status(
         self,
@@ -108,7 +213,7 @@ class DocumentRepository:
         status: str,
         error_message: str | None = None,
     ) -> None:
-        """Update document processing status and optional error detail."""
+        """Update document processing status and optional sanitized error message."""
         stmt = select(DocumentRecord).where(DocumentRecord.id == doc_id)
         record = (await session.execute(stmt)).scalar_one_or_none()
         if record is None:
@@ -123,6 +228,8 @@ class DocumentRepository:
         session: AsyncSession,
         doc_id: str,
         result: PipelineResult,
+        *,
+        error_message: str | None = None,
     ) -> DocumentRecord:
         """Atomically persist a PipelineResult (header, items, validation, run telemetry)."""
         try:
@@ -132,11 +239,12 @@ class DocumentRepository:
             record.status = result.status
             record.page_count = result.parsed.page_count
             record.is_scanned_likely = result.parsed.is_scanned_likely
+            record.scanned_pages_json = list(result.parsed.scanned_page_numbers)
             record.guardrail_is_safe = result.guardrail.is_safe
             record.guardrail_risk_level = result.guardrail.risk_level
             record.guardrail_findings_json = list(result.guardrail.findings)
             record.pii_counts_json = dict(result.pii_counts)
-            record.error_message = result.error
+            record.error_message = error_message if error_message is not None else result.error
             record.updated_at = _utcnow()
 
             if result.extraction is not None:

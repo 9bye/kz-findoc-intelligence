@@ -13,7 +13,6 @@ from pydantic import BaseModel
 
 from invoice_intelligence.config import Settings
 from invoice_intelligence.extractor import LLMExtractor
-from invoice_intelligence.parser import parse_pdf
 from invoice_intelligence.pipeline import InvoicePipeline
 
 _MONEY_TOLERANCE = Decimal("1.00")
@@ -130,26 +129,68 @@ def parse_manifest_money(raw: str | None) -> Decimal | None:
         return None
 
 
+_LEGAL_FORMS = frozenset(
+    {
+        "тоо",
+        "ао",
+        "ип",
+        "жшс",
+        "ооо",
+        "пао",
+        "llc",
+        "llp",
+        "inc",
+        "ltd",
+        "pvt",
+        "bv",
+        "b",
+        "v",
+        "sas",
+        "gmbh",
+        "corp",
+        "co",
+        "limited",
+        "private",
+    }
+)
+_INV_DATE_SUFFIX_RE = re.compile(r"\s+(?:от|from|dated|du)\s+\d.*$", re.I)
+
+
 def _norm_text(value: str) -> str:
-    cleaned = re.sub(r"[«»\"'`]", "", value.lower())
+    cleaned = re.sub(r"[«»\"'`.,;:()]+", " ", value.lower())
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def _name_tokens(value: str) -> tuple[list[str], list[str]]:
+    all_tokens = _norm_text(value).split()
+    core_tokens = [tok for tok in all_tokens if tok not in _LEGAL_FORMS]
+    return all_tokens, core_tokens
+
+
 def _compare_name(predicted: str, expected: str) -> bool:
-    p = _norm_text(predicted)
-    e = _norm_text(expected)
-    if not p or not e:
+    all_p, core_p = _name_tokens(predicted)
+    if not all_p:
         return False
-    if p == e or p in e or e in p:
-        return True
-    # Also check slash-separated aliases in manifest (e.g. "Free Service / SAS Free")
-    return any(_norm_text(part) in p or p in _norm_text(part) for part in expected.split("/"))
+    for part in expected.split("/"):
+        all_e, core_e = _name_tokens(part)
+        if not all_e:
+            continue
+        if all_p == all_e:
+            return True
+        if core_p and core_e and core_p == core_e:
+            return True
+    return False
 
 
 def _compare_inv_number(predicted: str, expected: str) -> bool:
-    p = predicted.strip().lstrip("№#").strip().lower()
-    e = expected.strip().lstrip("№#").strip().lower()
-    return p == e or (bool(e) and e in p)
+    def _norm_inv(val: str) -> str:
+        s = val.strip().lstrip("№#").strip().lower()
+        s = _INV_DATE_SUFFIX_RE.sub("", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    p = _norm_inv(predicted)
+    e = _norm_inv(expected)
+    return bool(e) and p == e
 
 
 def evaluate_ood(
@@ -176,10 +217,10 @@ def evaluate_ood(
             "kz_scan" if is_scan_gt else ("kz_text" if fname.startswith("kz_") else "international")
         )
         pdf_path = dataset_dir / fname
-        parsed = parse_pdf(pdf_path)
-        scan_ok = parsed.is_scanned_likely is is_scan_gt
+        res = pipeline.process_pdf(pdf_path)
+        scan_ok = res.parsed.is_scanned_likely is is_scan_gt
 
-        if parsed.is_scanned_likely:
+        if res.status == "scanned_needs_ocr":
             ev = OODDocumentEval(
                 filename=fname,
                 group=group,
@@ -190,8 +231,6 @@ def evaluate_ood(
             results.append(ev)
             print(f"[{idx}/{len(items)}] {fname}: scanned_needs_ocr (scan_ok={scan_ok})")
             continue
-
-        res = pipeline.process_pdf(pdf_path)
         if res.status == "processed" and res.extraction and res.validation:
             inv = res.extraction.invoice
             scores: dict[str, bool] = {}

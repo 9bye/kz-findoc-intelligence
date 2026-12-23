@@ -225,6 +225,26 @@ def test_pipeline_quarantines_prompt_injection_without_calling_llm() -> None:
     assert result.extraction is None
 
 
+def test_pipeline_blocks_scanned_pdf_without_calling_llm() -> None:
+    blank_pdf = _make_pdf_bytes([])
+
+    def fail_if_called(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("LLM must not be called on scanned PDFs")
+
+    settings = Settings(_env_file=None, llm_provider="local", guardrails_enabled=True)
+    with httpx.Client(transport=httpx.MockTransport(fail_if_called)) as client:
+        pipeline = InvoicePipeline(
+            settings=settings,
+            extractor=LLMExtractor(settings=settings, http_client=client, retry_wait_seconds=0),
+        )
+        result = pipeline.process_pdf(blank_pdf, filename="scan.pdf")
+
+    assert result.status == "scanned_needs_ocr"
+    assert result.parsed.is_scanned_likely is True
+    assert result.extraction is None
+    assert result.validation is None
+
+
 def test_eval_suite_end_to_end_on_generated_golden_set(tmp_path: Path) -> None:
     manifest = generate_dataset(output_dir=tmp_path, count=12, seed=42)
     gt_by_number: dict[str, dict] = {}
@@ -418,3 +438,27 @@ def test_evaluate_ood_offline_handles_text_scan_and_failure(tmp_path: Path) -> N
     assert report["groups"]["kz_text"]["field_accuracy_on_processed"] == 1.0
     assert report["groups"]["kz_scan"]["scan_detected"] == 1
     assert report["groups"]["international"]["failed"] == 1
+
+
+def test_ood_strict_invoice_number_and_name_matching() -> None:
+    from invoice_intelligence.eval_ood import _compare_inv_number, _compare_name
+
+    # Invoice numbers must match strictly (no substring false positives).
+    assert _compare_inv_number("1913", "19130") is False
+    assert _compare_inv_number("19130", "1913") is False
+    assert _compare_inv_number("№ 2026-051", "2026-051") is True
+    assert _compare_inv_number("1 от 15.01.2026", "1") is True
+    assert _compare_inv_number("10 от 15.01.2026", "1") is False
+    assert _compare_inv_number("#42183017", "42183017") is True
+
+    # Legal-form-only strings must NOT match full company names.
+    assert _compare_name("ТОО", "ТОО Ромашка") is False
+    assert _compare_name("ТОО Ромашка", "ТОО") is False
+    assert _compare_name("ИП", "ИП Пример") is False
+    assert _compare_name("ТОО «Астана Трейд Групп»", "ТОО Астана Трейд Групп") is True
+    assert _compare_name("Астана Трейд Групп", "ТОО «Астана Трейд Групп»") is True
+    assert _compare_name("Amazon Web Services, Inc.", "Amazon Web Services") is True
+    assert _compare_name("Coolblue", "Coolblue B.V.") is True
+    assert _compare_name("Free Service", "Free Service / SAS Free") is True
+    assert _compare_name("SAS Free", "Free Service / SAS Free") is True
+    assert _compare_name("Pino Bluebird", "Coolblue B.V.") is False
