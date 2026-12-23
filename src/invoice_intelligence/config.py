@@ -33,3 +33,9 @@ class Settings(BaseSettings):
     math_tolerance: Decimal = Decimal("1.00")
     pii_masking_enabled: bool = True
     guardrails_enabled: bool = True
+
+    # Phase 3: async database persistence & upload limits
+    database_url: str = (
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/invoice_intelligence"
+    )
+    max_upload_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)

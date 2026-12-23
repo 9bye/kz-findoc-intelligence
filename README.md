@@ -2,7 +2,7 @@
 
 Financial document processing pipeline targeting **Kazakhstan FinTech** compliance (BIN/IIN mod-11 check digits, KZ IBAN ISO 13616 mod-97, 12% VAT arithmetic, PII masking, adversarial prompt-injection guardrails, dual-provider LLM extraction, and automated field-level evals).
 
-> **Project status:** Phase 0, Phase 1 Core, and Phase 2 (dual-provider LLM extraction, end-to-end pipeline, synthetic 50-PDF Golden Set evals, and 14-PDF real-world OOD stress test) are implemented and benchmarked on branch `phase2-extraction-evals`. Phase 3 (Async FastAPI + PostgreSQL/Alembic + Docker Compose) is next.
+> **Project status:** Phase 0, Phase 1 Core, Phase 2 (dual-provider LLM extraction, 50-PDF Golden Set evals, 14-PDF OOD stress test, RU report — tagged `v0.3.0-phase2-evals` on `main`), and Phase 3 (Async FastAPI + PostgreSQL/SQLAlchemy 2.0 + Alembic + Docker Compose on branch `phase3-api-postgres`) are implemented and tested.
 
 > **Project report (RU):** [PDF, 16 pages](docs/PROJECT_REPORT_RU.pdf) · [Markdown](docs/PROJECT_REPORT_RU.md) · [build & publishing guide](docs/README.md). A presentation-style technical overview of the repository snapshot `b8e8d44`: architecture, compliance and security, 50-PDF Golden Set and 14-PDF OOD results, limitations, roadmap, and reproducibility notes. All numbers are taken from `reports/`, tests, and CI; illustrations are generated programmatically.
 
@@ -16,7 +16,7 @@ PDF invoice
    ├─ 3. PII Mask (cloud only)    → redact KZ IBAN, BIN/IIN, phone, email
    ├─ 4. LLM Extract (extractor)  → Structured Outputs (Ollama local | OpenAI-compatible)
    ├─ 5. Validate (deterministic) → Decimal math, 12% VAT, dates, BIN/IBAN, duplicates
-   └─ 6. [Planned] Persist        → PostgreSQL (SQLAlchemy 2.0 async + Alembic)
+   └─ 6. Persist (PostgreSQL)     → SQLAlchemy 2.0 async + Alembic (idempotent by SHA-256)
 ```
 
 ## Implemented Modules (`src/invoice_intelligence/`)
@@ -35,6 +35,8 @@ PDF invoice
 | `pipeline.py` | End-to-end `InvoicePipeline` orchestrating parsing, guardrails, PII masking, extraction, and validation |
 | `evals.py` | Field-level accuracy, guardrail accuracy, validation match, p50/p95 latency, and Markdown reporting |
 | `eval_ood.py` | Out-of-Distribution (OOD) evaluator for real-world KZ (1C / R-1 / scans) & international PDFs |
+| `db/` | Async SQLAlchemy 2.0 ORM (`documents`, `line_items`, `validations`, `extraction_runs`), session helper, atomic `DocumentRepository` |
+| `api/` | Async FastAPI service (`POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/report`, `GET /health`) |
 
 ## Quickstart
 
@@ -116,8 +118,40 @@ To avoid overfitting to synthetic templates, the pipeline was evaluated on **14 
 - **Multi-column 1C header (`kz_02`, `kz_04`):** `pypdf` flattened `ИИК + Кбе` right above `БИН`, causing the 3B model to place `KZ476012518540050123 17` into `supplier.bin_iin` — **and the deterministic `InvoiceValidator` caught `INVALID_SUPPLIER_BIN` automatically**, demonstrating why LLM extraction must always be gated by deterministic compliance validation.
 - **Image-only scans (`kz_07`, `kz_08`):** 100% detected and routed to `scanned_needs_ocr`; optional local OCR fallback (`rapidocr-onnxruntime` + `pypdfium2`) is planned for Phase 3+.
 
+## API Service & Docker Compose (Phase 3)
+
+### Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Service liveness and active LLM provider/model |
+| `POST` | `/documents` | Upload PDF (`multipart/form-data`). Idempotent by `content_sha256` (`200` on replay). Queues via `BackgroundTasks` (`202`, default) or runs inline with `?sync=true` (`201`). Detects image-only scans (`scanned_needs_ocr`) |
+| `GET` | `/documents` | Paginated document list with optional `?status=` filter |
+| `GET` | `/documents/{id}` | Full record: guardrail status, PII counts, extracted invoice JSON, validation summary, and LLM run telemetry |
+| `GET` | `/documents/{id}/report` | Structured + human-readable `DiscrepancyReport` (`409` if validation is unavailable yet) |
+
+### Run Locally with Migrations
+
+```bash
+cp .env.example .env
+uv run alembic upgrade head
+uv run uvicorn invoice_intelligence.api.main:app --reload
+```
+
+### Run with Docker Compose
+
+```bash
+# Default: PostgreSQL 16 + FastAPI (points to host Ollama via host.docker.internal:11434)
+docker compose up --build
+
+# Optional: also start containerized Ollama
+docker compose --profile local-ollama up --build
+```
+
+> **Production queue note:** `BackgroundTasks` is intentionally used for the MVP to keep the local stack minimal. For horizontal scaling and crash-safe retries in production, replace the task runner with `ARQ` or `Celery` backed by `Redis` while keeping `DocumentRepository.save_pipeline_result()` atomic.
+
 ## Roadmap
 
-- **Phase 0–1 (Done):** KZ schemas, `pypdf` parser, PII masking, prompt-injection guardrails, deterministic `InvoiceValidator`, reproducible 50-PDF KZ golden set, `pytest` suite, and GitHub Actions CI.
-- **Phase 2 (Done):** Dual-provider LLM extractor (`Ollama` + OpenAI-compatible), end-to-end `InvoicePipeline`, field-level `evals` CLI, live `qwen2.5:3b` 50-PDF Golden Set benchmark (`99.2%`), and 14-PDF real-world OOD benchmark (`v3 → v4`: `25% → 83.3%` processed).
-- **Phase 3 (Planned):** Async `FastAPI` service (`POST /documents`, `GET /documents/{id}`, `GET /documents/{id}/report`), `PostgreSQL` (`SQLAlchemy 2.0 async` + `Alembic`), idempotency by `sha256`, and `Docker Compose`.
+- **Phase 0–1 (Done, `v0.2.0-phase1-core`):** KZ schemas, `pypdf` parser, PII masking, prompt-injection guardrails, deterministic `InvoiceValidator`, reproducible 50-PDF KZ golden set, `pytest` suite, and GitHub Actions CI.
+- **Phase 2 (Done, `v0.3.0-phase2-evals`):** Dual-provider LLM extractor (`Ollama` + OpenAI-compatible), end-to-end `InvoicePipeline`, field-level `evals` CLI, live `qwen2.5:3b` 50-PDF Golden Set benchmark (`99.2%`), 14-PDF real-world OOD benchmark (`v3 → v4`: `25% → 83.3%` processed), and Russian 16-page PDF/Markdown report (`docs/`).
+- **Phase 3 (Done on `phase3-api-postgres`):** Async `FastAPI` service (`POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/report`, `GET /health`), `PostgreSQL` (`SQLAlchemy 2.0 async` + `Alembic`), idempotency by `sha256`, and `Docker Compose`.
