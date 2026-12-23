@@ -4,6 +4,8 @@ Financial document processing pipeline targeting **Kazakhstan FinTech** complian
 
 > **Project status:** Phase 0, Phase 1 Core, and Phase 2 (dual-provider LLM extraction, end-to-end pipeline, synthetic 50-PDF Golden Set evals, and 14-PDF real-world OOD stress test) are implemented and benchmarked on branch `phase2-extraction-evals`. Phase 3 (Async FastAPI + PostgreSQL/Alembic + Docker Compose) is next.
 
+> **Project report (RU):** [PDF, 16 pages](docs/PROJECT_REPORT_RU.pdf) · [Markdown](docs/PROJECT_REPORT_RU.md) · [build & publishing guide](docs/README.md). A presentation-style technical overview of the repository snapshot `b8e8d44`: architecture, compliance and security, 50-PDF Golden Set and 14-PDF OOD results, limitations, roadmap, and reproducibility notes. All numbers are taken from `reports/`, tests, and CI; illustrations are generated programmatically.
+
 ## Pipeline Architecture
 
 ```text

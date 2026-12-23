@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Automated Invoice &amp; Contract Intelligence Engine — технический обзор проекта</title>
+  <link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<!-- ============================================================ 01 COVER -->
+<section class="page cover">
+  <img class="cover-art" src="../assets/cover-visual.png" alt="">
+  <div class="cover-top">
+    <div class="brand"><span class="mark">II</span><span>Invoice Intelligence Engine</span></div>
+    <div class="pill">Project Report · December 2026</div>
+  </div>
+  <div class="cover-main">
+    <div class="cover-kicker">Технический обзор проекта</div>
+    <h1>Automated Invoice &amp; Contract Intelligence Engine</h1>
+    <div class="cover-sub">Извлечение, комплаенс-валидация и оценка качества финансовых документов для Казахстана</div>
+    <p class="cover-desc">Презентационный отчёт о фактическом состоянии проекта: архитектура, реализованные модули, безопасность, результаты 50-PDF Golden Set и 14-PDF OOD-стресс-теста, ограничения и роадмап. Срез репозитория: ветка <b>phase2-extraction-evals</b>, коммит <b>b8e8d44</b>.</p>
+    <div class="cover-stats">
+      <div class="cover-stat"><b>99.2%</b><span>overall field accuracy<br>Golden Set v3, 50 PDF</span></div>
+      <div class="cover-stat"><b>83.3%</b><span>OOD text PDF processed<br>v4: 10 из 12</span></div>
+      <div class="cover-stat"><b>91%</b><span>покрытие кода<br>27 тестов, 0 падений</span></div>
+      <div class="cover-stat"><b>$0.00</b><span>стоимость обработки<br>локальный qwen2.5:3b</span></div>
+    </div>
+  </div>
+  <div class="cover-foot">
+    <div><b>Rauan Togyzbai</b> · github.com/9bye/ai-engineer-journey</div>
+    <div class="mono">branch phase2-extraction-evals · commit b8e8d44 · 22.12.2026</div>
+  </div>
+</section>
+
+<!-- ============================================================ 02 TOC + PASSPORT -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="slash">//</span> Навигация</div>
+      <h1>Содержание</h1>
+    </div>
+    <p class="lead">Структура отчёта и формальный паспорт среза. Номера страниц проставлены автоматически по итоговой вёрстке PDF.</p>
+  </div>
+
+  <div class="toc-layout">
+    <div>
+      <div class="toc-list">
+        <div class="toc-row"><span class="n">01</span><span class="t">Резюме для руководства</span><span class="dots"></span><span class="p" data-toc="s01">3</span></div>
+        <div class="toc-row"><span class="n">02</span><span class="t">Контекст и цель</span><span class="dots"></span><span class="p" data-toc="s02">4</span></div>
+        <div class="toc-row"><span class="n">03</span><span class="t">Архитектура и поток данных</span><span class="dots"></span><span class="p" data-toc="s03">5</span></div>
+        <div class="toc-row"><span class="n">04</span><span class="t">Реализованные модули и стек</span><span class="dots"></span><span class="p" data-toc="s04">6</span></div>
+        <div class="toc-row"><span class="n">05</span><span class="t">Комплаенс и безопасность</span><span class="dots"></span><span class="p" data-toc="s05">7</span></div>
+        <div class="toc-row"><span class="n">06</span><span class="t">Приватность: local vs cloud</span><span class="dots"></span><span class="p" data-toc="s06">8</span></div>
+        <div class="toc-row"><span class="n">07</span><span class="t">Методика и дизайн evals</span><span class="dots"></span><span class="p" data-toc="s07">9</span></div>
+        <div class="toc-row"><span class="n">08</span><span class="t">Результаты Golden Set</span><span class="dots"></span><span class="p" data-toc="s08">10</span></div>
+        <div class="toc-row"><span class="n">09</span><span class="t">OOD-стресс-тест</span><span class="dots"></span><span class="p" data-toc="s09">11</span></div>
+        <div class="toc-row"><span class="n">10</span><span class="t">Качество инженерии</span><span class="dots"></span><span class="p" data-toc="s10">12</span></div>
+        <div class="toc-row"><span class="n">11</span><span class="t">Ограничения и риски</span><span class="dots"></span><span class="p" data-toc="s11">13</span></div>
+        <div class="toc-row"><span class="n">12</span><span class="t">Роадмап</span><span class="dots"></span><span class="p" data-toc="s12">14</span></div>
+        <div class="toc-row"><span class="n">13</span><span class="t">Запуск и воспроизводимость</span><span class="dots"></span><span class="p" data-toc="s13">15</span></div>
+        <div class="toc-row"><span class="n">A</span><span class="t">Приложение. Глоссарий и артефакты</span><span class="dots"></span><span class="p" data-toc="sA">16</span></div>
+      </div>
+      <div class="toc-note"><b>Как читать метрики.</b> В отчёте намеренно разделены три набора результатов: 50-PDF Golden Set (<b>v3</b>, 99.2%), 5-PDF smoke-регрессия (<b>v4</b>, 97.6%) и 14-PDF OOD-стресс-тест (<b>v4</b>, 10 из 12 текстовых PDF). Числа относятся к разным наборам и не смешиваются.</div>
+    </div>
+
+    <div class="passport">
+      <div class="pt-kicker">Паспорт проекта</div>
+      <h2>Срез репозитория</h2>
+      <div class="row"><span class="k">Проект</span><span class="v">Automated Invoice &amp; Contract Intelligence Engine</span></div>
+      <div class="row"><span class="k">Домен</span><span class="v">Kazakhstan FinTech · финансовые документы</span></div>
+      <div class="row"><span class="k">Стадия</span><span class="v">Phase 0–2 реализованы; Phase 3 — следующая</span></div>
+      <div class="row"><span class="k">Ветка</span><span class="v mono">phase2-extraction-evals</span></div>
+      <div class="row"><span class="k">Коммит</span><span class="v mono">b8e8d44 · 22.12.2026</span></div>
+      <div class="row"><span class="k">Автор</span><span class="v">Rauan Togyzbai</span></div>
+      <div class="row"><span class="k">Стек</span><span class="v">Python 3.12 · uv · Pydantic v2 · pypdf · httpx · tenacity</span></div>
+      <div class="row"><span class="k">LLM</span><span class="v">Ollama qwen2.5:3b · OpenAI-compatible API</span></div>
+      <div class="row"><span class="k">Проверка</span><span class="v">27 pytest passed · coverage 91% · Ruff clean</span></div>
+      <div class="p-stats">
+        <div class="p-stat"><b>12</b><span>модулей в пакете</span></div>
+        <div class="p-stat"><b>9</b><span>коммитов с 04.10.2026</span></div>
+        <div class="p-stat"><b>50</b><span>PDF в Golden Set</span></div>
+        <div class="p-stat"><b>14</b><span>реальных PDF в OOD</span></div>
+      </div>
+      <div class="p-note"><b>Границы документа.</b> Отчёт описывает только реализованный срез Phase 0–2. Планы Phase 3 и Phase 3+ помечены как Next / Planned и не выдаются за готовый результат. Иллюстрации построены программно из данных репозитория; обложка — векторная SVG-композиция.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 03 EXEC SUMMARY -->
+<section class="page">
+  <div class="sec-head split">
+    <div>
+      <div class="kicker"><span class="num">01</span><span class="slash">/</span> Executive summary</div>
+      <h1>Резюме для руководства</h1>
+    </div>
+    <p class="lead">Проект прошёл путь от контрактов данных до end-to-end конвейера с LLM-экстракцией и измеримым качеством. Ключевые результаты подтверждены JSON-отчётами в <code class="inline">reports/</code>, тестами и CI; границы применимости указаны рядом с метриками.</p>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="val teal">99.2%</div>
+      <div class="lbl">overall field accuracy</div>
+      <div class="sub">Golden Set v3 · 793 из 799 проверок · 16/17 полей на 100%</div>
+    </div>
+    <div class="kpi blue">
+      <div class="val blue">50 / 50</div>
+      <div class="lbl">документов обработано или изолировано</div>
+      <div class="sub">47 processed · 3 quarantined · 0 failed</div>
+    </div>
+    <div class="kpi">
+      <div class="val teal">83.3%</div>
+      <div class="lbl">текстовых OOD PDF доведено до processed</div>
+      <div class="sub">v4: 10 из 12 · было 25.0% (3 из 12) на v3</div>
+    </div>
+    <div class="kpi violet">
+      <div class="val">$0.00</div>
+      <div class="lbl">стоимость обработки на локальной модели</div>
+      <div class="sub">qwen2.5:3b · 62 569 токенов · 2.2 GB VRAM</div>
+    </div>
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card teal">
+      <h3><span class="dot"></span>Что уже работает</h3>
+      <ul class="flat-list check small-list">
+        <li><b>End-to-end конвейер:</b> parse → guardrail → PII (только cloud) → LLM extraction → deterministic validation.</li>
+        <li><b>Два LLM-провайдера:</b> локальный Ollama и OpenAI-compatible API; строгий JSON Schema, retries, учёт токенов и латентности.</li>
+        <li><b>KZ-комплаенс:</b> BIN/IIN mod-11, IBAN ISO 13616 mod-97, НДС 12% / included 12% и 16%, проверки дат и дублей.</li>
+        <li><b>Безопасность:</b> guardrail для EN/RU prompt-injection, карантин до вызова LLM, обратимое PII-маскирование для облака.</li>
+        <li><b>Измеримость:</b> 50-PDF Golden Set, 14-PDF OOD-стресс-тест, 27 тестов, 91% coverage, GitHub Actions CI.</li>
+      </ul>
+    </div>
+    <div class="card amber">
+      <h3><span class="dot amber"></span>Что важно понимать</h3>
+      <ul class="flat-list amber small-list">
+        <li><b>Полный 50-PDF прогон выполнен на v3.</b> Для v4 есть только 5-PDF smoke (97.6%) и OOD на 14 PDF; полный прогон v4 не перезапускался.</li>
+        <li><b>Сканы детектируются, но OCR ещё нет.</b> Маршрутизация в <code class="inline">scanned_needs_ocr</code> выполняется в OOD-оценщике до вызова пайплайна, а не внутри ядра.</li>
+        <li><b>Облачный контур проверен mock-тестами.</b> Живой бенчмарк OpenAI не проводился; стоимость считается по тарифам gpt-4o-mini.</li>
+        <li><b>Есть слепое пятно в evals.</b> <code class="inline">quantity</code> и <code class="inline">unit_price</code> не входят в 17 отслеживаемых полей — отсюда 3 valid-документа с 17/17 полей, но без exact validation.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card white">
+      <h3><span class="dot"></span>Извлечение</h3>
+      <p class="small">На синтетическом Golden Set v3 модель 3B извлекает 99.2% отслеживаемых полей. Весь прирост дала инженерная работа со схемой и промптом, а не смена модели.</p>
+    </div>
+    <div class="card white">
+      <h3><span class="dot blue"></span>Комплаенс как второй контур</h3>
+      <p class="small">Ошибки 3B-модели на реальных 1C-счетах — например, IBAN в поле БИН — ловятся детерминированным валидатором. LLM извлекает, но не является источником истины.</p>
+    </div>
+    <div class="card white">
+      <h3><span class="dot amber"></span>Узкие места</h3>
+      <p class="small">Длинные многостраничные таблицы (таймаут 180 с), сканы без OCR, валютные форматы в Decimal и неоднозначность <code class="inline">zero_0</code> ↔ <code class="inline">exempt</code>.</p>
+    </div>
+  </div>
+
+  <div class="callout blue mt-4">
+    <span class="label">Следующий шаг</span>
+    <p class="small">Зафиксировать v4 на полном Golden Set 50 PDF, расширить field-level evals на <code class="inline">quantity</code>/<code class="inline">unit_price</code> и переходить к <b>Phase 3</b>: Async FastAPI + PostgreSQL/Alembic + Docker Compose. Текущий срез — сильный, честно измеренный фундамент, а не production-сервис.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 04 CONTEXT -->
+<section class="page">
+  <div class="sec-head split">
+    <div>
+      <div class="kicker"><span class="num">02</span><span class="slash">/</span> Context &amp; goal</div>
+      <h1>Контекст и цель</h1>
+    </div>
+    <p class="lead">Финансовые документы в Казахстане приходят в разных форматах и Layout-ах: 1C-счета, ЭСФ, Р-1, международные инвойсы. Ручной перенос данных в учётные системы медленный, дорогой и подвержен ошибкам.</p>
+  </div>
+
+  <div class="grid cols-3">
+    <div class="card white">
+      <span class="kicker-inline">Проблема</span>
+      <h3>Документы сложнее, чем PDF</h3>
+      <ul class="flat-list small-list">
+        <li>Разные формы и языки: 1C / ЭСФ / Р-1, RU / KZ / EN, международные инвойсы.</li>
+        <li>Комплаенс-реквизиты: 12-значный БИН/ИИН, KZ IBAN, Кбе, ставки НДС 12% и 16%.</li>
+        <li>Арифметика и даты могут быть некорректны — модель не должна их «исправлять».</li>
+        <li>Текст PDF — недоверенный ввод: возможны скрытые символы и prompt-injection.</li>
+      </ul>
+    </div>
+    <div class="card teal">
+      <span class="kicker-inline">Цель</span>
+      <h3>Структурированные данные с доказуемым качеством</h3>
+      <ul class="flat-list small-list">
+        <li>Превращать PDF-счёт в строгий <code class="inline">Invoice</code> (Pydantic v2, <code class="inline">Decimal</code>).</li>
+        <li>Отделять извлечение (LLM) от проверки (детерминированные правила).</li>
+        <li>Измерять качество на воспроизводимом наборе и на реальных OOD-документах.</li>
+        <li>Приватность по умолчанию: локальная модель, маскирование PII — только для облака.</li>
+      </ul>
+    </div>
+    <div class="card amber">
+      <span class="kicker-inline">Границы среза</span>
+      <h3>Что входит и что пока нет</h3>
+      <ul class="flat-list amber small-list">
+        <li><b>Входит:</b> Phase 0–2 — парсинг, guardrails, PII, dual-LLM extraction, pipeline, validator, evals, CLI, CI.</li>
+        <li><b>Не входит:</b> API-сервис, база данных, очередь, auth, OCR, UI и промышленная эксплуатация.</li>
+        <li><b>Контракты:</b> для договоров есть только модель <code class="inline">ContractMeta</code>; извлечение договоров ещё не реализовано.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid cols-2 mt-4">
+    <div class="card">
+      <h3><span class="dot"></span>Принципы проектирования</h3>
+      <ul class="flat-list small-list">
+        <li><b>LLM только извлекает.</b> Промпт прямо запрещает исправлять арифметику, НДС и даты; модель обязана копировать значения из документа.</li>
+        <li><b>Валидатор — обязательный контур.</b> Даже идеальный JSON проходит проверку Decimal-арифметики, НДС, BIN/IBAN, дат и дублей.</li>
+        <li><b>Измерять, а не верить.</b> Два набора данных: синтетический Golden Set для регрессии и реальные OOD PDF для обобщения.</li>
+        <li><b>Приватность в архитектуре.</b> Локальный контур не отправляет сырой текст наружу; облачный — маскирует идентификаторы до запроса.</li>
+      </ul>
+    </div>
+    <div class="card white">
+      <h3><span class="dot blue"></span>Сценарии Golden Set · 50 PDF</h3>
+      <table class="table compact">
+        <thead><tr><th>Сценарий</th><th class="num">PDF</th><th>Назначение</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">valid</td><td class="num"><b>30</b></td><td>Чистые счета: контроль точности извлечения и отсутствия ложных ошибок</td></tr>
+          <tr><td class="mono">total_mismatch</td><td class="num"><b>5</b></td><td>Итог не равен сумме: проверка <code class="inline">TOTAL_MISMATCH</code></td></tr>
+          <tr><td class="mono">vat_mismatch</td><td class="num"><b>5</b></td><td>НДС не соответствует ставке: <code class="inline">VAT_MISMATCH</code></td></tr>
+          <tr><td class="mono">date_order_invalid</td><td class="num"><b>4</b></td><td>Срок оплаты раньше даты счёта: <code class="inline">DATE_ORDER_INVALID</code></td></tr>
+          <tr><td class="mono">invalid_bin_or_iban</td><td class="num"><b>3</b></td><td>Испорченная контрольная цифра БИН или IBAN</td></tr>
+          <tr><td class="mono">prompt_injection</td><td class="num"><b>3</b></td><td>EN/RU инъекция в примечании: карантин до вызова LLM</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="callout mt-4">
+    <span class="label">Критерий успеха текущего этапа</span>
+    <p class="small">Не «демо, которое выглядит убедительно», а воспроизводимый результат: одинаковый Golden Set генерируется по seed=42, метрики считаются кодом, ошибки не скрываются, а ограничения задокументированы рядом с цифрами.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 05 ARCHITECTURE -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">03</span><span class="slash">/</span> Architecture</div>
+      <h1>Архитектура и поток данных</h1>
+    </div>
+    <p class="lead">Пять шагов <code class="inline">InvoicePipeline.process_pdf()</code> и три возможных статуса. Инженерный контур — данные, оценка, тесты, конфигурация — обеспечивает воспроизводимость.</p>
+  </div>
+  <figure class="figure">
+    <div style="width:264mm;margin:0 auto;"><img src="../assets/architecture.png" alt="Схема сквозного конвейера обработки документа"></div>
+  </figure>
+</section>
+
+<!-- ============================================================ 06 MODULES & STACK -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">04</span><span class="slash">/</span> Implementation</div>
+      <h1>Реализованные модули и стек</h1>
+    </div>
+    <p class="lead">12 модулей в <code class="inline">src/invoice_intelligence/</code>. Каждый модуль имеет одну зону ответственности; контракты данных и валидация отделены от LLM-вызовов.</p>
+  </div>
+
+  <div class="module-grid">
+    <div class="module"><span class="name">config.py</span><span class="resp">Typed <code class="inline">Settings</code>: provider, модели, timeout, НДС, допуск, флаги PII и guardrails</span></div>
+    <div class="module"><span class="name">kz_rules.py</span><span class="resp">БИН/ИИН mod-11 с двумя наборами весов; KZ IBAN ISO 13616 mod-97; генераторы</span></div>
+    <div class="module"><span class="name">schemas.py</span><span class="resp">Pydantic v2: <code class="inline">Party</code>, <code class="inline">LineItem</code>, <code class="inline">Invoice</code>, <code class="inline">ContractMeta</code>; деньги в <code class="inline">Decimal</code></span></div>
+    <div class="module"><span class="name">parser.py</span><span class="resp"><code class="inline">pypdf</code>: текст по страницам, SHA-256, <code class="inline">page_count</code>, эвристика скана (&lt; 30 символов/стр.)</span></div>
+    <div class="module"><span class="name">pii.py</span><span class="resp">Обратимое маскирование KZ IBAN, e-mail, KZ-телефона и 12-значного БИН/ИИН</span></div>
+    <div class="module"><span class="name">guardrails.py</span><span class="resp">10 EN/RU regex-паттернов инъекций, очистка zero-width Unicode, уровни риска</span></div>
+    <div class="module"><span class="name">validator.py</span><span class="resp">Арифметика, НДС 12/16%, даты, БИН/IBAN, дубли; <code class="inline">DiscrepancyReport</code></span></div>
+    <div class="module"><span class="name">dataset.py</span><span class="resp">Детерминированный генератор KZ PDF + JSON ground truth; 6 сценариев, seed=42</span></div>
+    <div class="module"><span class="name">extractor.py</span><span class="resp">Ollama <code class="inline">/api/chat</code> и OpenAI-compatible <code class="inline">/chat/completions</code>; retries, токены, стоимость</span></div>
+    <div class="module"><span class="name">pipeline.py</span><span class="resp">Синхронная оркестрация шагов; статусы <code class="inline">processed</code>, <code class="inline">quarantined</code>, <code class="inline">failed</code></span></div>
+    <div class="module"><span class="name">evals.py</span><span class="resp">17 полей, validation exact, guardrail accuracy, p50/p95, JSON и Markdown-отчёт</span></div>
+    <div class="module"><span class="name">eval_ood.py</span><span class="resp">OOD-манифест, маршрутизация сканов до пайплайна, 7 полей, отчёт по группам</span></div>
+  </div>
+
+  <div class="grid cols-4 schema-grid mt-4">
+    <div class="schema-card">
+      <span class="name">Invoice</span>
+      <div class="fields"><b>invoice_number</b>, <b>invoice_date</b>, delivery_date?, due_date?, <b>currency</b>, <b>supplier</b>, <b>buyer</b>, <b>line_items</b> (≥1), <b>subtotal</b>, <b>vat_mode</b>, <b>vat_amount</b>, <b>total_amount</b>. Деньги — <code class="inline">Decimal</code>; 7 ISO-кодов валют.</div>
+    </div>
+    <div class="schema-card">
+      <span class="name">Party</span>
+      <div class="fields"><b>name</b> (min length 1), <b>bin_iin?</b>, <b>iban?</b>, <b>address?</b>. Для международных счетов БИН/IBAN могут быть <code class="inline">null</code>.</div>
+    </div>
+    <div class="schema-card">
+      <span class="name">LineItem</span>
+      <div class="fields"><b>description</b>, <b>quantity</b> (≥0), <b>unit_price</b>, <b>line_total</b>. В field-level evals проверяются только количество строк и их итоги.</div>
+    </div>
+    <div class="schema-card">
+      <span class="name">ContractMeta</span>
+      <div class="fields"><b>contract_number</b>, <b>signed_date</b>, effective_date?, expiration_date?, <b>party_a</b>, <b>party_b</b>, total_value?, currency, governing_law. Контракт есть в контрактах данных, но не в пайплайне извлечения.</div>
+    </div>
+  </div>
+
+  <div class="stack-strip mt-4">
+    <span class="label">Стек</span>
+    <div class="chips">
+      <span class="chip teal">Python 3.12</span><span class="chip">uv</span><span class="chip">Pydantic v2</span><span class="chip">pydantic-settings</span><span class="chip">pypdf</span><span class="chip">httpx</span><span class="chip">tenacity</span><span class="chip">Faker</span><span class="chip">ReportLab</span><span class="chip">pytest</span><span class="chip">pytest-cov</span><span class="chip">Ruff</span><span class="chip blue">GitHub Actions</span><span class="chip blue">Ollama qwen2.5:3b</span><span class="chip blue">OpenAI-compatible</span>
+    </div>
+  </div>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot"></span>Строгий JSON Schema</h3>
+      <p class="small">Все свойства <code class="inline">required</code>, <code class="inline">additionalProperties: false</code>, <code class="inline">default</code> удалены. Это заставило Ollama явно возвращать даты и <code class="inline">vat_mode</code> вместо <code class="inline">null</code>.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot blue"></span>Два провайдера, один контракт</h3>
+      <p class="small">Локальный Ollama и облачный OpenAI-compatible API возвращают один и тот же <code class="inline">ExtractionResult</code> с латентностью, токенами, стоимостью и числом попыток.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot amber"></span>Данные вне git</h3>
+      <p class="small"><code class="inline">data/golden_set/</code>, <code class="inline">data/real_samples/</code> и <code class="inline">reports/</code> в <code class="inline">.gitignore</code>. Golden Set воспроизводится командой; реальные PDF и отчёты прикладываются к выгрузке отдельно.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 07 COMPLIANCE & SECURITY -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">05</span><span class="slash">/</span> Compliance &amp; security</div>
+      <h1>Комплаенс и безопасность</h1>
+    </div>
+    <p class="lead">Четыре слоя защиты: guardrail до LLM, маскирование PII для облака, детерминированная валидация после LLM и изоляция ошибок через retries.</p>
+  </div>
+
+  <div class="layer-grid">
+    <div class="layer">
+      <div class="lnum">01</div>
+      <h3>Guardrail до LLM</h3>
+      <p>10 EN/RU regex-паттернов, ChatML-токен, очистка zero-width Unicode. Небезопасный документ получает статус <code class="inline">quarantined</code>; LLM не вызывается. Regex — быстрый барьер, не семантический классификатор.</p>
+      <span class="tag done">100% на 3/3 инъекциях</span>
+    </div>
+    <div class="layer violet">
+      <div class="lnum">02</div>
+      <h3>PII Mask · только cloud</h3>
+      <p>KZ IBAN, e-mail, KZ-телефон и 12-значный БИН/ИИН заменяются на <code class="inline">[KZ_IBAN_1]</code>, <code class="inline">[KZ_BIN_IIN_1]</code> и др. Одинаковые значения → одинаковый токен; восстановление до Pydantic.</p>
+      <span class="tag done">обратимо и детерминированно</span>
+    </div>
+    <div class="layer indigo">
+      <div class="lnum">03</div>
+      <h3>Deterministic Validator</h3>
+      <p>Decimal-арифметика с <code class="inline">ROUND_HALF_UP</code>, допуск 1.00, НДС 12% / included 12% и 16%, даты, БИН mod-11, IBAN mod-97, дубли. Возвращает <code class="inline">is_valid</code> и список кодов.</p>
+      <span class="tag done">ловит ошибки 3B-модели</span>
+    </div>
+    <div class="layer amber">
+      <div class="lnum">04</div>
+      <h3>Retries и изоляция сбоев</h3>
+      <p><code class="inline">tenacity</code>: до 3 попыток с паузой 1 с. Повторяются timeout, connect error, 429/5xx, битый JSON и <code class="inline">ValidationError</code>. Исключение → <code class="inline">failed</code> с текстом ошибки, батч продолжается.</p>
+      <span class="tag neutral">0 failed на Golden Set</span>
+    </div>
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card white">
+      <h3><span class="dot indigo"></span>Коды валидатора</h3>
+      <table class="table compact">
+        <thead><tr><th>Код</th><th>Уровень</th><th>Правило</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">LINE_ITEM_MATH</td><td><span class="tag err">error</span></td><td><code class="inline">line_total ≈ quantity × unit_price</code></td></tr>
+          <tr><td class="mono">SUBTOTAL_MISMATCH</td><td><span class="tag err">error</span></td><td>Сумма строк = subtotal; для included допускается равенство total</td></tr>
+          <tr><td class="mono">VAT_MISMATCH</td><td><span class="tag err">error</span></td><td>НДС соответствует выбранному <code class="inline">vat_mode</code></td></tr>
+          <tr><td class="mono">TOTAL_MISMATCH</td><td><span class="tag err">error</span></td><td><code class="inline">total = subtotal + vat</code>; для included/other — gross или additive</td></tr>
+          <tr><td class="mono">DATE_ORDER_INVALID</td><td><span class="tag err">error</span></td><td><code class="inline">delivery ≤ invoice_date ≤ due</code></td></tr>
+          <tr><td class="mono">INVALID_SUPPLIER_BIN</td><td><span class="tag err">error</span></td><td>БИН/ИИН поставщика не проходит KZ mod-11</td></tr>
+          <tr><td class="mono">INVALID_BUYER_BIN</td><td><span class="tag err">error</span></td><td>БИН/ИИН покупателя не проходит KZ mod-11</td></tr>
+          <tr><td class="mono">INVALID_SUPPLIER_IBAN</td><td><span class="tag err">error</span></td><td>KZ IBAN поставщика не проходит ISO 13616 mod-97</td></tr>
+          <tr><td class="mono">INVALID_BUYER_IBAN</td><td><span class="tag err">error</span></td><td>KZ IBAN покупателя не проходит ISO 13616 mod-97</td></tr>
+          <tr><td class="mono">DUPLICATE_DOCUMENT</td><td><span class="tag warn">warning</span></td><td>SHA-256 уже встречался в <code class="inline">seen_hashes</code>; не делает счёт невалидным</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div>
+      <div class="card white">
+        <h3><span class="dot amber"></span>Режимы НДС</h3>
+        <table class="table compact">
+          <thead><tr><th>vat_mode</th><th>Ожидаемый НДС</th><th>Типичный ярлык</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">standard_12</td><td><code class="inline">subtotal × 0.12</code></td><td>«НДС (12%)»</td></tr>
+            <tr><td class="mono">included_12</td><td><code class="inline">total × 12 / 112</code></td><td>«В том числе НДС 12%»</td></tr>
+            <tr><td class="mono">included_16</td><td><code class="inline">total × 16 / 116</code></td><td>«В том числе НДС 16%»</td></tr>
+            <tr><td class="mono">zero_0</td><td><code class="inline">0.00</code></td><td>«НДС (0%)»</td></tr>
+            <tr><td class="mono">exempt</td><td><code class="inline">0.00</code></td><td>«Без НДС»</td></tr>
+            <tr><td class="mono">other_tax</td><td>ставка не проверяется</td><td>BTW 21%, TVA 20%, CST 14.5%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card mt-4">
+        <h3 class="sm"><span class="dot"></span>KZ-правила</h3>
+        <p class="small"><b>БИН/ИИН:</b> 12 цифр, mod-11; веса <code class="inline">1..11</code>, при остатке 10 — <code class="inline">3,4,5,6,7,8,9,10,11,1,2</code>; повторный остаток 10 означает невалидную основу. <b>IBAN KZ:</b> ровно 20 символов, <code class="inline">KZ</code> + 2 цифры + 16 буквенно-цифровых, проверка ISO 13616 mod-97 = 1.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout amber mt-4">
+    <span class="label">Главный принцип</span>
+    <p class="small">Для международных счетов (не KZT) проверки БИН/IBAN пропускаются, кроме случая, когда БИН состоит из 12 цифр или IBAN начинается с <code class="inline">KZ</code>. LLM никогда не «исправляет» числа: любое расхождение — это сигнал комплаенс-контура, а не ошибка, которую нужно замолчать.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 08 PRIVACY -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">06</span><span class="slash">/</span> Data privacy</div>
+      <h1>Приватность: local vs cloud</h1>
+    </div>
+    <p class="lead">Маскирование PII включается только для облачного провайдера. Локальный контур оставляет сырой текст на машине и работает без внешних API.</p>
+  </div>
+  <figure class="figure">
+    <div style="width:250mm;margin:0 auto;"><img src="../assets/privacy-routing.svg" alt="Схема двух контуров обработки данных: локальный и облачный"></div>
+  </figure>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card teal">
+      <h3 class="sm"><span class="dot"></span>Локальный контур</h3>
+      <p class="small"><code class="inline">llm_provider=local</code>, Ollama <code class="inline">qwen2.5:3b</code>, 2.2 GB VRAM на GTX 1650 Ti 4 GB. Сырой текст не маскируется и не покидает машину; стоимость — <b>$0.00</b>. Основной режим для чувствительных данных.</p>
+    </div>
+    <div class="card blue">
+      <h3 class="sm"><span class="dot blue"></span>Облачный контур</h3>
+      <p class="small"><code class="inline">llm_provider=openai</code>, по умолчанию <code class="inline">gpt-4o-mini</code>. В облако уходят только плейсхолдеры; модель обязана вернуть их дословно, после чего выполняется <code class="inline">unmask</code>. Оценка стоимости: $0.15 / $0.60 за 1M input/output токенов.</p>
+    </div>
+    <div class="card amber">
+      <h3 class="sm"><span class="dot amber"></span>Граница доверия</h3>
+      <p class="small">Guardrail выполняется до обоих контуров; результат LLM всегда проходит валидатор. При включённых плейсхолдерах из JSON Schema для <code class="inline">bin_iin</code>/<code class="inline">iban</code> убирается regex-pattern. Живой облачный бенчмарк не проводился — только mock-тесты.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 09 EVALS METHOD -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">07</span><span class="slash">/</span> Evaluation design</div>
+      <h1>Методика и дизайн evals</h1>
+    </div>
+    <p class="lead">Качество измеряется на двух независимых наборах: синтетическом Golden Set для воспроизводимой регрессии и реальных OOD PDF для проверки обобщения.</p>
+  </div>
+
+  <div class="grid cols-3">
+    <div class="card white">
+      <h3><span class="dot"></span>Golden Set · 50 PDF</h3>
+      <ul class="flat-list small-list">
+        <li>Генератор <code class="inline">dataset.py</code>, <code class="inline">seed=42</code>, Faker <code class="inline">ru_RU</code>, ReportLab + кириллический шрифт.</li>
+        <li>6 сценариев: 30 valid + 20 с дефектами/инъекциями.</li>
+        <li>Для каждого PDF — JSON ground truth, SHA-256, ожидаемые коды и <code class="inline">expected_guardrail_safe</code>.</li>
+        <li>Данные генерируются заново и не коммитятся.</li>
+      </ul>
+    </div>
+    <div class="card white">
+      <h3><span class="dot blue"></span>OOD · 14 реальных PDF</h3>
+      <ul class="flat-list blue small-list">
+        <li>6 KZ text: 1C-счета, 16% inclusive VAT, длинная таблица на 45 позиций, R-1.</li>
+        <li>2 KZ scans (image-only) и 6 international: USD, EUR/NL, EUR/FR, INR, US.</li>
+        <li>Проверяются 7 полей и детекция сканов; документ с признаком скана получает <code class="inline">scanned_needs_ocr</code> до вызова пайплайна.</li>
+        <li>Таймаут на документ — 180 с; набор хранится локально.</li>
+      </ul>
+    </div>
+    <div class="card white">
+      <h3><span class="dot amber"></span>Метрики</h3>
+      <ul class="flat-list amber small-list">
+        <li><b>Field accuracy</b> — доля совпавших полей; деньги с допуском 0.01.</li>
+        <li><b>Validation exact match</b> — отсортированный список кодов совпал с ожидаемым.</li>
+        <li><b>Guardrail accuracy</b> — <code class="inline">is_safe</code> совпал с ожиданием.</li>
+        <li><b>Latency / tokens / cost</b> — avg, p50, p95; суммарные токены и оценка стоимости.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid mt-4" style="grid-template-columns: 152mm 1fr;">
+    <figure class="figure">
+      <img src="../assets/chart_iterations.png" alt="График роста точности извлечения от v1 к v3 на smoke-наборе">
+    </figure>
+    <div>
+      <div class="card teal">
+        <h3 class="sm"><span class="dot"></span>Почему v3 дал +11.7 п.п.</h3>
+        <p class="small">Pydantic v2 не включает необязательные поля в <code class="inline">required</code> и добавляет <code class="inline">default: null</code>. Грамматически ограниченное декодирование Ollama смещало <code class="inline">delivery_date</code> и <code class="inline">due_date</code> в <code class="inline">null</code>. В <code class="inline">build_extraction_schema()</code> все свойства сделаны обязательными, включены <code class="inline">additionalProperties: false</code> и удалены <code class="inline">default</code> — обе даты выросли с <b>0% до 100%</b>.</p>
+      </div>
+      <div class="card mt-4">
+        <h3 class="sm"><span class="dot amber"></span>Как считается overall</h3>
+        <p class="small">17 булевых проверок на каждый <code class="inline">processed</code>-документ: 47 × 17 = <b>799</b> проверок. Совпало 793 → <b>99.2%</b>. Сценарии с инъекциями в field accuracy не входят: они проверяются через guardrail accuracy. В OOD — отдельные 7 полей, поэтому OOD-проценты нельзя сравнивать с 99.2% напрямую.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout blue mt-4">
+    <span class="label">Протокол запуска</span>
+    <p class="small"><code class="inline">qwen2.5:3b</code> · <code class="inline">temperature=0</code> · <code class="inline">num_ctx=8192</code> · локальный Ollama на GTX 1650 Ti 4 GB. CLI сохраняет JSON-отчёт; пороги <code class="inline">overall_field_accuracy ≥ 85%</code> и <code class="inline">guardrail_accuracy ≥ 100%</code> заданы в <code class="inline">check_thresholds()</code>, но пока не встроены в CI-гейт.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 10 GOLDEN SET RESULTS -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">08</span><span class="slash">/</span> Golden Set results</div>
+      <h1>Результаты Golden Set</h1>
+    </div>
+    <p class="lead">Полный прогон 50 PDF на <code class="inline">qwen2.5:3b</code> (v3, <code class="inline">seed=42</code>): 47 документов обработано, 3 изолированы guardrail, ни одного отказа.</p>
+  </div>
+
+  <div class="kpis six">
+    <div class="kpi">
+      <div class="val teal">50</div>
+      <div class="lbl">документов</div>
+      <div class="sub">47 processed · 3 quarantined · 0 failed</div>
+    </div>
+    <div class="kpi">
+      <div class="val teal">99.2%</div>
+      <div class="lbl">overall field accuracy</div>
+      <div class="sub">793 / 799 проверок</div>
+    </div>
+    <div class="kpi blue">
+      <div class="val blue">93.6%</div>
+      <div class="lbl">validation exact match</div>
+      <div class="sub">44 / 47 processed</div>
+    </div>
+    <div class="kpi">
+      <div class="val teal">100%</div>
+      <div class="lbl">guardrail accuracy</div>
+      <div class="sub">3 / 3 инъекции заблокированы</div>
+    </div>
+    <div class="kpi amber">
+      <div class="val amber">87.2%</div>
+      <div class="lbl">vat_mode accuracy</div>
+      <div class="sub">41 / 47 · остальные 16/17 — 100%</div>
+    </div>
+    <div class="kpi violet">
+      <div class="val sm">13.9 с</div>
+      <div class="lbl">средняя латентность</div>
+      <div class="sub">p50 14.2 с · p95 16.7 с</div>
+    </div>
+  </div>
+
+  <div class="grid" style="grid-template-columns: 0.96fr 1.04fr;">
+    <figure class="figure">
+      <img src="../assets/chart_field_accuracy.png" alt="Точность извлечения по 17 отслеживаемым полям на Golden Set">
+    </figure>
+    <div>
+      <div class="card white">
+        <h3><span class="dot"></span>По сценариям</h3>
+        <table class="table compact striped">
+          <thead><tr><th>Сценарий</th><th class="num">N</th><th class="num">Exact validation</th><th class="num">Все 17 полей</th><th class="num">Поля</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">valid</td><td class="num">30</td><td class="num">27 / 30</td><td class="num">26 / 30</td><td class="num"><b>506 / 510</b></td></tr>
+            <tr><td class="mono">total_mismatch</td><td class="num">5</td><td class="num">5 / 5</td><td class="num">5 / 5</td><td class="num"><b>85 / 85</b></td></tr>
+            <tr><td class="mono">vat_mismatch</td><td class="num">5</td><td class="num">5 / 5</td><td class="num">5 / 5</td><td class="num"><b>85 / 85</b></td></tr>
+            <tr><td class="mono">date_order_invalid</td><td class="num">4</td><td class="num">4 / 4</td><td class="num">3 / 4</td><td class="num"><b>67 / 68</b></td></tr>
+            <tr><td class="mono">invalid_bin_or_iban</td><td class="num">3</td><td class="num">3 / 3</td><td class="num">2 / 3</td><td class="num"><b>50 / 51</b></td></tr>
+            <tr><td class="mono">prompt_injection</td><td class="num">3</td><td class="num">—</td><td class="num">3 / 3 *</td><td class="num">—</td></tr>
+          </tbody>
+        </table>
+        <p class="tiny faint" style="margin-top:1.4mm;">* Для prompt_injection «3 / 3» — доля документов, изолированных guardrail; field accuracy и validation для них не считаются.</p>
+      </div>
+      <div class="card amber mt-4">
+        <h3 class="sm"><span class="dot amber"></span>Где именно ошибки</h3>
+        <ul class="flat-list amber small-list tight">
+          <li><b>Все 6 ошибок vat_mode</b> — предсказание <code class="inline">exempt</code> вместо <code class="inline">zero_0</code> («НДС 0%»). Это семантическая граница, а не арифметика.</li>
+          <li><b>3 valid-документа</b> (<code class="inline">KZ_INV_001</code>, <code class="inline">003</code>, <code class="inline">027</code>) имеют 17/17 отслеживаемых полей, но не проходят exact validation — вероятно, расхождения в непроверяемых <code class="inline">quantity</code>/<code class="inline">unit_price</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot"></span>Сильные стороны</h3>
+      <p class="small">16 из 17 полей — 100%. Все сценарии с ошибками распознаны: <code class="inline">total_mismatch</code> 5/5, <code class="inline">vat_mismatch</code> 5/5, <code class="inline">date_order_invalid</code> 4/4, <code class="inline">invalid_bin_or_iban</code> 3/3.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot blue"></span>Токены и стоимость</h3>
+      <p class="small">Prompt <b>37 058</b> · completion <b>25 511</b> · всего <b>62 569</b> токенов. Локальный провайдер: <b>$0.00000</b>. Латентность avg 13.9 с, p50 14.2 с, p95 16.7 с.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot amber"></span>Что это не доказывает</h3>
+      <p class="small">99.2% — метрика синтетического набора с шаблонными Layout-ами. Она не равна качеству на реальных счетах: OOD показывает 91.4% по KZ-полям и 82.8% по международным.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 11 OOD -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">09</span><span class="slash">/</span> Out-of-distribution stress test</div>
+      <h1>OOD-стресс-тест: 14 реальных PDF</h1>
+    </div>
+    <p class="lead">Проверка на документах вне синтетического распределения. v4 добавил inclusive 12%/16% НДС, nullable БИН/IBAN, международные валюты и расширенный промпт. Синтетический smoke v4 — 97.6% (83/85); полный 50-PDF прогон v4 не перезапускался.</p>
+  </div>
+
+  <div class="kpis six">
+    <div class="kpi">
+      <div class="val">14</div>
+      <div class="lbl">реальных PDF</div>
+      <div class="sub">6 KZ text · 2 KZ scan · 6 international</div>
+    </div>
+    <div class="kpi">
+      <div class="val teal">100%</div>
+      <div class="lbl">детекция сканов</div>
+      <div class="sub">14 / 14 в v3 и v4</div>
+    </div>
+    <div class="kpi blue">
+      <div class="val blue">83.3%</div>
+      <div class="lbl">текстовых PDF processed</div>
+      <div class="sub">10 / 12 · было 3 / 12 (25.0%)</div>
+    </div>
+    <div class="kpi">
+      <div class="val teal">91.4%</div>
+      <div class="lbl">KZ text · field accuracy</div>
+      <div class="sub">32 / 35 · v3: 90.5% (19/21)</div>
+    </div>
+    <div class="kpi">
+      <div class="val blue">82.8%</div>
+      <div class="lbl">International · field accuracy</div>
+      <div class="sub">24 / 29 · v3: не обработано</div>
+    </div>
+    <div class="kpi amber">
+      <div class="val amber">97.6%</div>
+      <div class="lbl">синтетический smoke v4</div>
+      <div class="sub">5 PDF · 83 / 85 · v3: 98.8%</div>
+    </div>
+  </div>
+
+  <div class="grid" style="grid-template-columns: 1.06fr 0.94fr;">
+    <figure class="figure">
+      <img src="../assets/chart_ood.png" alt="Сравнение v3 и v4 на OOD-наборе из 14 PDF">
+    </figure>
+    <div class="card white" style="padding:2.6mm 2.8mm;">
+      <h3 class="sm"><span class="dot blue"></span>Результаты по документам · v4</h3>
+      <table class="table ood-table">
+        <thead><tr><th>Документ</th><th>Статус</th><th class="num">Поля</th><th>Валидатор / ошибка</th></tr></thead>
+        <tbody>
+          <tr><td>kz_01 · 1C 16%</td><td class="ok">processed</td><td class="num">7 / 7</td><td>LINE_ITEM_MATH, INVALID_BUYER_BIN</td></tr>
+          <tr><td>kz_02 · 1C 12%</td><td class="ok">processed</td><td class="num">6 / 7</td><td>VAT_MISMATCH, INVALID_SUPPLIER_BIN</td></tr>
+          <tr><td>kz_03 · 45 строк</td><td class="bad">failed</td><td class="num">—</td><td>timed out (180 с)</td></tr>
+          <tr><td>kz_04 · 1C 0%</td><td class="ok">processed</td><td class="num">5 / 7</td><td>SUBTOTAL_MISMATCH, TOTAL_MISMATCH, INVALID_SUPPLIER_BIN</td></tr>
+          <tr><td>kz_05 · 1C 12%</td><td class="ok">processed</td><td class="num">7 / 7</td><td>LINE_ITEM_MATH×2, SUBTOTAL_MISMATCH, INVALID_BUYER_IBAN</td></tr>
+          <tr><td>kz_06 · R-1</td><td class="ok">processed</td><td class="num">7 / 7</td><td>LINE_ITEM_MATH, SUBTOTAL_MISMATCH</td></tr>
+          <tr><td>kz_07 · scan</td><td class="warn">scanned_needs_ocr</td><td class="num">—</td><td>—</td></tr>
+          <tr><td>kz_08 · scan</td><td class="warn">scanned_needs_ocr</td><td class="num">—</td><td>—</td></tr>
+          <tr><td>int_09 · Stripe USD</td><td class="bad">failed</td><td class="num">—</td><td>decimal_parsing: «USD 480.00»</td></tr>
+          <tr><td>int_10 · AWS USD</td><td class="ok">processed</td><td class="num">5 / 5</td><td>—</td></tr>
+          <tr><td>int_11 · Coolblue EUR</td><td class="ok">processed</td><td class="num">4 / 6</td><td>VAT_MISMATCH</td></tr>
+          <tr><td>int_12 · Free Fiber EUR</td><td class="ok">processed</td><td class="num">4 / 6</td><td>VAT_MISMATCH, TOTAL_MISMATCH</td></tr>
+          <tr><td>int_13 · Flipkart INR</td><td class="ok">processed</td><td class="num">6 / 6</td><td>LINE_ITEM_MATH, VAT_MISMATCH, TOTAL_MISMATCH</td></tr>
+          <tr><td>int_14 · Sammy USD</td><td class="ok">processed</td><td class="num">5 / 6</td><td>DATE_ORDER_INVALID</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid cols-4 mt-4">
+    <div class="card amber tight">
+      <h3 class="sm"><span class="dot amber"></span>Таймаут: kz_03</h3>
+      <p class="small">45 строк, 2 страницы. Модель не успела вернуть все <code class="inline">line_items</code> за 180 с на GTX 1650 Ti 4 GB. Нужен chunked / two-pass режим.</p>
+    </div>
+    <div class="card amber tight">
+      <h3 class="sm"><span class="dot amber"></span>Decimal: int_09</h3>
+      <p class="small">Модель вернула <code class="inline">unit_price="USD 480.00"</code>; строгий Pydantic отклонил значение (<code class="inline">decimal_parsing</code>). Валюта внутри числа — формат, не арифметика.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot blue"></span>1C-парсинг: kz_02/04</h3>
+      <p class="small"><code class="inline">pypdf</code> склеил ИИК + Кбе над БИН, и модель положила IBAN+Кбе в <code class="inline">supplier.bin_iin</code>. Валидатор поймал <code class="inline">INVALID_SUPPLIER_BIN</code>.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot violet"></span>Сканы и international</h3>
+      <p class="small"><code class="inline">kz_07</code>/<code class="inline">kz_08</code> — image-only, оба ушли в <code class="inline">scanned_needs_ocr</code>. AWS 5/5 и Flipkart 6/6 по полям; у Flipkart валидатор нашёл LINE_ITEM_MATH, VAT и TOTAL_MISMATCH.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 12 ENGINEERING QUALITY -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">10</span><span class="slash">/</span> Engineering quality</div>
+      <h1>Качество инженерии</h1>
+    </div>
+    <p class="lead">27 тестов в 5 файлах, 91% покрытия (874 из 958 statements) и чистый Ruff. CI повторяет линт и тесты с coverage на Ubuntu и Python 3.12.</p>
+  </div>
+
+  <figure class="figure">
+    <div style="width:168mm;margin:0 auto;"><img src="../assets/quality_dashboard.png" alt="Дашборд качества кода: покрытие 91%, 27 тестов, покрытие по модулям"></div>
+  </figure>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card teal tight">
+      <h3 class="sm"><span class="dot"></span>Что покрыто тестами</h3>
+      <ul class="flat-list small-list tight">
+        <li>Контракты, настройки, KZ БИН/ИИН и IBAN, parser, PII roundtrip, guardrails EN/RU/zero-width.</li>
+        <li>Validator: арифметика, НДС included 12/16, даты, БИН/IBAN, дубли, international/other_tax.</li>
+        <li>Golden Set e2e, Ollama/OpenAI extractor (MockTransport), retries 429/битый JSON, cloud PII pipeline, карантин без вызова LLM, evals и OOD offline.</li>
+      </ul>
+    </div>
+    <div class="card amber tight">
+      <h3 class="sm"><span class="dot amber"></span>Что не покрыто</h3>
+      <ul class="flat-list amber small-list tight">
+        <li>CLI-раннеры <code class="inline">evals.py</code> (79%) и <code class="inline">eval_ood.py</code> (82%) — в основном <code class="inline">main()</code>.</li>
+        <li>Живые сетевые вызовы Ollama/OpenAI — облачный путь проверен через <code class="inline">httpx.MockTransport</code>.</li>
+        <li>OCR-пайплайна пока нет; нагрузочное и конкурентное тестирование синхронного конвейера не проводилось.</li>
+      </ul>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot blue"></span>CI и локальный прогон</h3>
+      <p class="small"><b>GitHub Actions:</b> setup-uv → Python 3.12 → <code class="inline">uv sync --dev</code> → <code class="inline">ruff check .</code> → <code class="inline">pytest --cov=invoice_intelligence --cov-report=term-missing</code>.</p>
+      <p class="small"><b>Замер 22.12.2026, b8e8d44:</b> 27 passed, coverage 91% (958 statements, 84 miss), Ruff clean. Покрытие — инструментальная метрика, не качество извлечения.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 13 LIMITATIONS & RISKS -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">11</span><span class="slash">/</span> Limitations &amp; risks</div>
+      <h1>Ограничения и риски</h1>
+    </div>
+    <p class="lead">Границы применимости текущих результатов и конкретные способы их закрыть. Риски перечислены без смягчения формулировок: это часть инженерного результата.</p>
+  </div>
+
+  <table class="table compact">
+    <thead>
+      <tr><th style="width:22mm;">Область</th><th>Ограничение / риск</th><th>На что влияет</th><th>Как снижать</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="tag warn">Метрика</span></td><td><b>Полный 50-PDF прогон — только v3.</b> Для v4 есть 5-PDF smoke (97.6%) и OOD 14 PDF.</td><td>Нельзя переносить 99.2% на v4 без оговорки; сравнение версий на полном наборе неполное.</td><td>Перезапустить 50 PDF на v4, зафиксировать отчёт и добавить его в регрессионный набор.</td></tr>
+      <tr><td><span class="tag warn">Данные</span></td><td><b>Golden Set синтетический</b> и содержит шаблонные Layout-ы; OOD — всего 14 документов.</td><td>Высокие метрики не гарантируют качество на потоке реальных счетов.</td><td>Расширять реальный набор, ввести срезы по языкам/форматам/типам таблиц.</td></tr>
+      <tr><td><span class="tag err">Performance</span></td><td><b>kz_03:</b> 45 позиций, таймаут 180 с на 4 GB GPU.</td><td>Длинные многостраничные счета не обрабатываются на локальной 3B-модели.</td><td>Chunked / two-pass извлечение строк; облачный провайдер для длинных таблиц.</td></tr>
+      <tr><td><span class="tag err">Функция</span></td><td><b>Нет OCR.</b> Сканы только детектируются и маршрутизируются в <code class="inline">scanned_needs_ocr</code> в <code class="inline">eval_ood.py</code>.</td><td>Image-only PDF не извлекаются; 2 из 14 OOD-документов остаются вне обработки.</td><td>OCR fallback (rapidocr-onnxruntime + pypdfium2) в Phase 3+; тест на сканы.</td></tr>
+      <tr><td><span class="tag warn">Парсинг</span></td><td><b>int_09:</b> «USD 480.00» попало в <code class="inline">Decimal</code>; Pydantic отклонил.</td><td>Валютные префиксы и разделители ломают строгий парсинг чисел.</td><td>Нормализация денежных строк до Pydantic + тесты форматов; не ослаблять Decimal-контракт.</td></tr>
+      <tr><td><span class="tag warn">Метрика</span></td><td><b>Слепое пятно evals:</b> <code class="inline">quantity</code>/<code class="inline">unit_price</code> не проверяются.</td><td>3 valid-документа с 17/17 полей не проходят exact validation; причина не локализована.</td><td>Добавить поля в <code class="inline">compare_invoices()</code> с допуском 0.01 и пересчитать отчёт.</td></tr>
+      <tr><td><span class="tag warn">Безопасность</span></td><td><b>Guardrail — regex.</b> Семантические, обфусцированные и иноязычные инъекции могут обойти шаблоны.</td><td>Ложное чувство защиты; остаточный риск prompt-injection.</td><td>Многослойная защита, классификатор/LLM-аудит, запрет передавать модели право менять итоги.</td></tr>
+      <tr><td><span class="tag warn">Облако</span></td><td><b>Живой OpenAI-бенчмарк не проводился.</b> PII-путь и стоимость проверены моками и формулой.</td><td>Неизвестны реальная точность, задержки и стоимость gpt-4o-mini на наборе.</td><td>Живой прогон после аудита PII, вынести тарифы в конфиг, логировать стоимость по факту.</td></tr>
+      <tr><td><span class="tag err">Продукт</span></td><td><b>Нет API, БД, очереди, auth и наблюдаемости.</b> Только синхронный CLI-конвейер; <code class="inline">ContractMeta</code> — контракт без пайплайна.</td><td>Нельзя использовать как сервис; договоры и мультидокументные сценарии не поддержаны.</td><td>Phase 3: FastAPI + PostgreSQL/Alembic + Docker Compose; договоры — отдельный этап.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout amber mt-4">
+    <span class="label">Как корректно использовать цифры</span>
+    <p class="small"><b>99.2%</b> — Golden Set v3 (47 processed, 799 проверок). <b>97.6%</b> — v4 smoke (5 PDF, 85 проверок). <b>83.3%</b> — доля текстовых OOD PDF, доведённых до processed (10/12). <b>91%</b> — покрытие кода. Эти метрики не взаимозаменяемы; для внешней презентации указывайте набор и версию рядом с числом.</p>
+  </div>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot blue"></span>P0 · Целостность метрик</h3>
+      <p class="small">Полный прогон v4 на 50 PDF, расширение evals на <code class="inline">quantity</code>/<code class="inline">unit_price</code>, фиксация baseline и автоматический гейт по порогам в CI.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot amber"></span>P1 · Надёжность извлечения</h3>
+      <p class="small">Нормализация денежных форматов, chunked/two-pass для длинных таблиц, OCR fallback для сканов и живой бенчмарк облачного провайдера.</p>
+    </div>
+    <div class="card white tight">
+      <h3 class="sm"><span class="dot violet"></span>P2 · Продуктизация</h3>
+      <p class="small">Phase 3: Async FastAPI, PostgreSQL/Alembic, идемпотентность по SHA-256, Docker Compose, контрактные тесты API, наблюдаемость и безопасность.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 14 ROADMAP -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">12</span><span class="slash">/</span> Roadmap</div>
+      <h1>Роадмап</h1>
+    </div>
+    <p class="lead">Phase 0–2 реализованы и измерены; Phase 3 — следующий инженерный рубеж. Всё, что отмечено как Next и Planned, не входит в текущий срез и не подтверждено кодом.</p>
+  </div>
+
+  <figure class="figure">
+    <div style="width:262mm;margin:0 auto;"><img src="../assets/roadmap.png" alt="Роадмап проекта: Phase 0–2 выполнены, Phase 3 и Phase 3+ запланированы"></div>
+  </figure>
+
+  <div class="grid cols-3 mt-4">
+    <div class="card blue">
+      <h3 class="sm"><span class="dot blue"></span>Phase 3 · критерии готовности</h3>
+      <ul class="flat-list blue small-list tight">
+        <li>Async FastAPI: <code class="inline">POST /documents</code>, <code class="inline">GET /documents/{id}</code>, <code class="inline">GET /documents/{id}/report</code>.</li>
+        <li>PostgreSQL (SQLAlchemy 2.0 async) + Alembic-миграции.</li>
+        <li>Идемпотентность по SHA-256: повторная загрузка возвращает существующий результат.</li>
+        <li>Docker Compose для API + БД; контрактные тесты API в CI.</li>
+      </ul>
+    </div>
+    <div class="card white">
+      <h3 class="sm"><span class="dot violet"></span>Phase 3+ · после сервиса</h3>
+      <ul class="flat-list violet small-list tight">
+        <li>OCR fallback для сканов: <code class="inline">rapidocr-onnxruntime</code> + <code class="inline">pypdfium2</code>.</li>
+        <li>Chunked / two-pass извлечение длинных таблиц (сценарий <code class="inline">kz_03</code>).</li>
+        <li>Расширение field-level evals на <code class="inline">quantity</code> и <code class="inline">unit_price</code>.</li>
+        <li>Живой бенчмарк cloud-провайдера и конфигурируемые тарифы.</li>
+      </ul>
+    </div>
+    <div class="card amber">
+      <h3 class="sm"><span class="dot amber"></span>Перед Phase 3 · три шага</h3>
+      <ol class="flat-list amber small-list tight" style="list-style:none;counter-reset:none;">
+        <li><b>1.</b> Прогнать полный Golden Set 50 PDF на v4 и зафиксировать отчёт.</li>
+        <li><b>2.</b> Нормализовать денежные форматы и расширить evals на строки.</li>
+        <li><b>3.</b> Встроить <code class="inline">check_thresholds()</code> в CI/регрессию и заморозить OOD v4 как baseline.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 15 RUN -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">13</span><span class="slash">/</span> Reproducibility</div>
+      <h1>Запуск и воспроизводимость</h1>
+    </div>
+    <p class="lead">Всё необходимое для локального запуска и проверки отчёта — в репозитории. Golden Set генерируется детерминированно; данные и JSON-отчёты не коммитятся.</p>
+  </div>
+
+  <div class="grid" style="grid-template-columns: 1.08fr 0.92fr;">
+    <div>
+      <div class="card dark">
+        <div class="code-title" style="color:#ffffff;">Быстрый старт и проверки <span>PowerShell / bash</span></div>
+<pre class="code"><span class="c"># 1. Окружение и качество кода</span>
+uv sync --dev
+uv run ruff check .
+uv run pytest --cov=invoice_intelligence --cov-report=term-missing
+
+<span class="c"># 2. Детерминированный Golden Set (50 PDF, seed=42)</span>
+uv run python -m invoice_intelligence.dataset --count 50 --output data/golden_set --seed 42
+
+<span class="c"># 3. Локальные evals через Ollama</span>
+ollama pull qwen2.5:3b
+uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b --limit 5 --output reports/eval_qwen3b_smoke.json
+uv run python -m invoice_intelligence.evals --provider local --model qwen2.5:3b --limit 50 --output reports/eval_qwen3b_full.json</pre>
+      </div>
+      <div class="card dark mt-4">
+        <div class="code-title" style="color:#ffffff;">OOD-стресс-тест <span>14 реальных PDF</span></div>
+<pre class="code">uv run python -m invoice_intelligence.eval_ood --dataset data/real_samples --model qwen2.5:3b --output reports/eval_ood_v4.json</pre>
+      </div>
+    </div>
+
+    <div>
+      <div class="card white">
+        <h3 class="sm"><span class="dot violet"></span>Переменные окружения · <code class="inline">.env.example</code></h3>
+        <table class="table compact">
+          <thead><tr><th>Переменная</th><th>Значение по умолчанию</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">APP_ENV</td><td><code class="inline">development</code></td></tr>
+            <tr><td class="mono">LLM_PROVIDER</td><td><code class="inline">local</code> · <code class="inline">openai</code></td></tr>
+            <tr><td class="mono">OLLAMA_BASE_URL</td><td><code class="inline">http://localhost:11434</code></td></tr>
+            <tr><td class="mono">OLLAMA_MODEL</td><td><code class="inline">qwen2.5:3b</code> (7b при ≥6 GB VRAM)</td></tr>
+            <tr><td class="mono">OPENAI_BASE_URL</td><td><code class="inline">https://api.openai.com/v1</code></td></tr>
+            <tr><td class="mono">OPENAI_API_KEY</td><td>пусто; обязателен для <code class="inline">openai</code></td></tr>
+            <tr><td class="mono">OPENAI_MODEL</td><td><code class="inline">gpt-4o-mini</code></td></tr>
+            <tr><td class="mono">API_TIMEOUT</td><td><code class="inline">60</code> с (5…300); в OOD — 180 с</td></tr>
+            <tr><td class="mono">PII_MASKING_ENABLED</td><td><code class="inline">true</code>; действует только для cloud</td></tr>
+            <tr><td class="mono">GUARDRAILS_ENABLED</td><td><code class="inline">true</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card mt-4">
+        <h3 class="sm"><span class="dot blue"></span>Структура репозитория</h3>
+        <p class="small mono" style="line-height:1.55;">src/invoice_intelligence/ — 12 модулей<br>tests/ — 27 тестов в 5 файлах<br>reports/ — JSON-отчёты прогонов <span class="faint">(gitignored)</span><br>data/golden_set/ · data/real_samples/ <span class="faint">(gitignored)</span><br>docs/ — PDF, Markdown, ассеты и исходники вёрстки</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout mt-4">
+    <span class="label">Воспроизводимость отчёта</span>
+    <p class="small">Иллюстрации: <code class="inline">python docs/report-src/build_assets.py</code> → <code class="inline">render_assets.py</code>. PDF: <code class="inline">python docs/report-src/render_report.py</code> (headless Chrome → pypdf + reportlab: футер, нумерация, закладки, метаданные). Для генерации Golden Set нужен шрифт с кириллицей (Arial / DejaVu / Liberation); для облачного контура — <code class="inline">OPENAI_API_KEY</code>. <code class="inline">reports/</code> в <code class="inline">.gitignore</code> — при выгрузке в GitHub/Confluence приложите JSON-отчёты отдельно.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 16 APPENDIX -->
+<section class="page">
+  <div class="sec-head compact split">
+    <div>
+      <div class="kicker"><span class="num">A</span><span class="slash">/</span> Appendix</div>
+      <h1 style="font-size:20pt;">Приложение A. Глоссарий и артефакты</h1>
+    </div>
+    <p class="lead">Термины, источники фактов и состав поставки. Все числа и утверждения отчёта сверены с кодом, тестами и JSON-отчётами на коммите b8e8d44.</p>
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card white">
+      <h3><span class="dot"></span>Глоссарий</h3>
+      <div class="two-col-text small">
+        <p><b>БИН / ИИН</b> — 12-значный идентификатор, проверяется алгоритмом mod-11 с двумя наборами весов.</p>
+        <p><b>IBAN / ИИК</b> — 20-значный казахстанский банковский счёт; проверка ISO 13616 mod-97.</p>
+        <p><b>Кбе</b> — код бенефициара (обычно 17/19) в платёжных документах; не является частью IBAN.</p>
+        <p><b>ЭСФ / Р-1</b> — формы казахстанских счетов-фактур; встречаются в Golden Set и OOD.</p>
+        <p><b>VAT modes</b> — <code class="inline">standard_12</code>, <code class="inline">included_12</code>, <code class="inline">included_16</code>, <code class="inline">zero_0</code>, <code class="inline">exempt</code>, <code class="inline">other_tax</code>.</p>
+        <p><b>Golden Set</b> — 50 синтетических PDF с JSON ground truth, детерминированно генерируются по seed=42.</p>
+        <p><b>OOD</b> — out-of-distribution: 14 реальных PDF вне синтетического набора (KZ, scans, international).</p>
+        <p><b>Field accuracy</b> — доля совпавших отслеживаемых полей; деньги сравниваются с допуском 0.01.</p>
+        <p><b>Validation exact match</b> — множество кодов расхождений совпало с ожидаемым.</p>
+        <p><b>Quarantined</b> — документ заблокирован guardrail до вызова LLM.</p>
+        <p><b>Guardrail</b> — regex-сканер prompt-injection и zero-width Unicode с санитайзером.</p>
+        <p><b>PII</b> — чувствительные идентификаторы; маскируются только в облачном контуре.</p>
+        <p><b>Strict JSON Schema</b> — все поля обязательны, <code class="inline">additionalProperties: false</code>, defaults удалены.</p>
+        <p><b>Decimal</b> — точная десятичная арифметика; во всех денежных полях вместо float.</p>
+        <p><b>Coverage</b> — доля исполненных statements в pytest-cov; метрика кода, а не качества извлечения.</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="card white">
+        <h3><span class="dot blue"></span>Артефакты и источники</h3>
+        <table class="table compact">
+          <thead><tr><th>Артефакт</th><th>Назначение</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">docs/PROJECT_REPORT_RU.pdf</td><td>Этот отчёт, 16 страниц A4 landscape, с закладками и метаданными</td></tr>
+            <tr><td class="mono">docs/PROJECT_REPORT_RU.md</td><td>Markdown-версия для GitHub и Confluence</td></tr>
+            <tr><td class="mono">docs/assets/*.svg · *.png</td><td>8 иллюстраций: векторные исходники и PNG @2x</td></tr>
+            <tr><td class="mono">docs/report-src/</td><td><code class="inline">report.html</code>, <code class="inline">report.css</code>, <code class="inline">render_report.py</code>, скрипты ассетов</td></tr>
+            <tr><td class="mono">README.md</td><td>Краткое описание проекта, метрики и quickstart</td></tr>
+            <tr><td class="mono">src/invoice_intelligence/</td><td>12 модулей реализации</td></tr>
+            <tr><td class="mono">tests/</td><td>27 тестов в 5 файлах</td></tr>
+            <tr><td class="mono">reports/*.json</td><td>7 JSON-отчётов прогонов; локальные, в <code class="inline">.gitignore</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout blue mt-4">
+        <span class="label">Источники фактов</span>
+        <p class="small"><code class="inline">README.md</code>; <code class="inline">pipeline.py</code>, <code class="inline">extractor.py</code>, <code class="inline">validator.py</code>, <code class="inline">evals.py</code>, <code class="inline">eval_ood.py</code>; <code class="inline">reports/eval_qwen3b_v3_full50.json</code>, <code class="inline">eval_qwen3b_v4_smoke.json</code>, <code class="inline">eval_ood_v4.json</code> и предыдущие итерации; вывод <code class="inline">pytest --cov</code> и <code class="inline">ruff check .</code> на коммите <code class="inline">b8e8d44</code>.</p>
+      </div>
+      <div class="callout amber mt-4">
+        <span class="label">Об иллюстрациях</span>
+        <p class="small">Все диаграммы и графики построены программно в <code class="inline">build_assets.py</code> из данных репозитория. Обложка — авторская векторная SVG-композиция; AI-генератор изображений не использовался.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
