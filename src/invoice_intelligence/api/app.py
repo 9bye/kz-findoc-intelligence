@@ -280,8 +280,9 @@ def create_app(
 
         filename = (file.filename or "upload.pdf").replace("\r", "").replace("\n", "")[:255]
         try:
+            active_ocr = request.app.state.pipeline.ocr_engine
             parsed = await anyio.to_thread.run_sync(
-                lambda: parse_pdf(raw_bytes, filename=filename)
+                lambda: parse_pdf(raw_bytes, filename=filename, ocr_engine=active_ocr)
             )
         except Exception as exc:
             logger.warning("PDF parse failed error_type=%s", type(exc).__name__)
