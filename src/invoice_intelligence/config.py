@@ -40,7 +40,8 @@ class Settings(BaseSettings):
     )
     max_upload_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
 
-    # Phase 4: optional local CPU ONNX OCR fallback (install extra: uv sync --extra ocr)
+    # Phase 4/5: optional local CPU ONNX OCR fallback (install extra: uv sync --extra ocr)
     ocr_enabled: bool = False
     ocr_dpi: int = Field(default=200, ge=100, le=400)
     ocr_lang: Literal["cyrillic", "eslav"] = "cyrillic"
+    roi_ocr_enabled: bool = True

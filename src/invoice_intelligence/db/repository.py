@@ -206,6 +206,15 @@ class DocumentRepository:
         await session.commit()
         return (result.rowcount or 0) == 1
 
+    async def claim_reprocess(
+        self,
+        session: AsyncSession,
+        doc_id: str,
+        allowed_statuses: tuple[str, ...] = ("processed", "failed", "scanned_needs_ocr"),
+    ) -> bool:
+        """Atomically transition an existing document to ``pending`` for a new versioned run."""
+        return await self.claim_retry(session, doc_id, allowed_statuses=allowed_statuses)
+
     async def mark_status(
         self,
         session: AsyncSession,
@@ -237,9 +246,16 @@ class DocumentRepository:
             record = (await session.execute(stmt)).scalar_one()
 
             record.status = result.status
+            record.document_type = result.document_type
+            record.review_status = result.review_status
             record.page_count = result.parsed.page_count
             record.is_scanned_likely = result.parsed.is_scanned_likely
             record.scanned_pages_json = list(result.parsed.scanned_page_numbers)
+            record.ocr_applied = result.parsed.ocr_applied
+            record.ocr_pages_json = list(result.parsed.ocr_pages)
+            record.windowed_pages_json = (
+                list(result.windowed.selected_pages) if result.windowed is not None else []
+            )
             record.guardrail_is_safe = result.guardrail.is_safe
             record.guardrail_risk_level = result.guardrail.risk_level
             record.guardrail_findings_json = list(result.guardrail.findings)
@@ -247,8 +263,33 @@ class DocumentRepository:
             record.error_message = error_message if error_message is not None else result.error
             record.updated_at = _utcnow()
 
+            evidence_dump = {
+                k: v.model_dump(mode="json") for k, v in result.evidence.items()
+            }
+            page_confs = [
+                p.ocr_avg_confidence
+                for p in result.parsed.pages
+                if p.ocr_avg_confidence is not None
+            ]
+            ocr_avg_conf = (
+                round(sum(page_confs) / len(page_confs), 4) if page_confs else None
+            )
+
+            max_ver_stmt = select(
+                func.coalesce(func.max(ExtractionRunRecord.run_version), 0)
+            ).where(ExtractionRunRecord.document_id == doc_id)
+            next_version = int((await session.execute(max_ver_stmt)).scalar_one()) + 1
+
+            if result.extraction is not None or result.contract_extraction is not None:
+                await session.execute(
+                    update(ExtractionRunRecord)
+                    .where(ExtractionRunRecord.document_id == doc_id)
+                    .values(is_current=False)
+                )
+
             if result.extraction is not None:
                 inv = result.extraction.invoice
+                inv_dump = inv.model_dump(mode="json")
                 record.invoice_number = inv.invoice_number
                 record.invoice_date = inv.invoice_date
                 record.currency = inv.currency
@@ -260,7 +301,10 @@ class DocumentRepository:
                 record.vat_mode = inv.vat_mode
                 record.vat_amount = inv.vat_amount
                 record.total_amount = inv.total_amount
-                record.extracted_invoice_json = inv.model_dump(mode="json")
+                record.unit_price = None
+                record.effective_date = None
+                record.expiration_date = None
+                record.extracted_invoice_json = inv_dump
 
                 await session.execute(
                     delete(LineItemRecord).where(LineItemRecord.document_id == doc_id)
@@ -287,10 +331,20 @@ class DocumentRepository:
                         completion_tokens=result.extraction.completion_tokens,
                         estimated_cost_usd=result.extraction.estimated_cost_usd,
                         attempts=result.extraction.attempts,
+                        run_version=next_version,
+                        pipeline_version="0.7.0",
+                        is_current=True,
+                        extracted_json=inv_dump,
+                        evidence_json=evidence_dump,
+                        ocr_engine=result.parsed.ocr_engine,
+                        ocr_dpi=result.parsed.ocr_dpi,
+                        ocr_latency_ms=result.parsed.ocr_total_latency_ms,
+                        ocr_avg_confidence=ocr_avg_conf,
                     )
                 )
             elif result.contract_extraction is not None:
                 ext = result.contract_extraction.extracted
+                ext_dump = ext.model_dump(mode="json")
                 record.invoice_number = ext.document_number
                 record.invoice_date = ext.document_date
                 record.currency = ext.currency
@@ -298,10 +352,18 @@ class DocumentRepository:
                 record.supplier_bin_iin = ext.supplier.bin_iin
                 record.buyer_name = ext.buyer.name
                 record.buyer_bin_iin = ext.buyer.bin_iin
+                record.subtotal = None
                 record.vat_mode = ext.vat_mode
                 record.vat_amount = ext.vat_amount
                 record.total_amount = ext.total_amount
-                record.extracted_invoice_json = ext.model_dump(mode="json")
+                record.unit_price = ext.unit_price
+                record.effective_date = ext.effective_date
+                record.expiration_date = ext.expiration_date
+                record.extracted_invoice_json = ext_dump
+
+                await session.execute(
+                    delete(LineItemRecord).where(LineItemRecord.document_id == doc_id)
+                )
 
                 session.add(
                     ExtractionRunRecord(
@@ -313,6 +375,15 @@ class DocumentRepository:
                         completion_tokens=result.contract_extraction.completion_tokens,
                         estimated_cost_usd=result.contract_extraction.estimated_cost_usd,
                         attempts=result.contract_extraction.attempts,
+                        run_version=next_version,
+                        pipeline_version="0.7.0",
+                        is_current=True,
+                        extracted_json=ext_dump,
+                        evidence_json=evidence_dump,
+                        ocr_engine=result.parsed.ocr_engine,
+                        ocr_dpi=result.parsed.ocr_dpi,
+                        ocr_latency_ms=result.parsed.ocr_total_latency_ms,
+                        ocr_avg_confidence=ocr_avg_conf,
                     )
                 )
 

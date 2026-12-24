@@ -1,0 +1,370 @@
+"""Evidence-based field grounding and transparent hard-gate human-in-the-loop statuses.
+
+Avoids self-reported LLM confidence and avoids tuned multi-weight formulas.
+"""
+
+import re
+from decimal import Decimal
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from invoice_intelligence.parser import ParsedDocument
+from invoice_intelligence.pii import mask_pii
+from invoice_intelligence.reconciler import ReconciliationMeta
+from invoice_intelligence.schemas import ContractActExtraction, Invoice
+from invoice_intelligence.validator import DiscrepancyReport
+
+ReviewStatus = Literal["auto_accepted", "needs_review", "rejected", "missing", "ambiguous"]
+
+_DEFAULT_MIN_OCR_CONFIDENCE = 0.85
+_MAX_SNIPPET_CHARS = 160
+_NON_PII_FIELDS = frozenset(
+    {
+        "document_number",
+        "invoice_number",
+        "document_date",
+        "invoice_date",
+        "currency",
+        "total_amount",
+        "unit_price",
+        "vat_mode",
+        "vat_amount",
+    }
+)
+_MONTH_RU_KZ: dict[int, tuple[str, ...]] = {
+    1: ("январ", "қаңтар", "jan"),
+    2: ("феврал", "ақпан", "feb"),
+    3: ("март", "наурыз", "mar"),
+    4: ("апрел", "сәуір", "apr"),
+    5: ("ма[йя]", "мамыр", "may"),
+    6: ("июн", "маусым", "jun"),
+    7: ("июл", "шілде", "jul"),
+    8: ("август", "тамыз", "aug"),
+    9: ("сентябр", "қыркүйек", "sep"),
+    10: ("октябр", "қазан", "oct"),
+    11: ("ноябр", "қараша", "nov"),
+    12: ("декабр", "желтоқсан", "dec"),
+}
+_CURRENCY_PATTERNS: dict[str, str] = {
+    "KZT": r"тенге|теңге|\bkzt\b|₸",
+    "RUB": r"руб(?:\.|лей|ля)?|\brub\b|₽",
+    "USD": r"\busd\b|\$|доллар",
+    "EUR": r"\beur\b|€|евро",
+    "GBP": r"\bgbp\b|£",
+    "INR": r"\binr\b|\brs\.?\b|₹",
+    "CNY": r"\bcny\b|¥",
+}
+_NUMBER_ARTIFACT_RE = re.compile(r"\d\.\d+-\d|[{}\[\]|]")
+
+
+class FieldEvidence(BaseModel):
+    """Grounded provenance and review decision for a single extracted field."""
+
+    field_name: str
+    value: Any | None = None
+    source_page: int | None = None
+    source_bbox: tuple[float, float, float, float] | None = None
+    source_text: str | None = None
+    extraction_method: str = "llm"
+    ocr_confidence: float | None = None
+    review_status: ReviewStatus = "missing"
+    review_reasons: list[str] = Field(default_factory=list)
+
+
+def _safe_snippet(text: str, field_name: str) -> str:
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    if field_name in _NON_PII_FIELDS:
+        cleaned = mask_pii(cleaned).masked_text
+    if len(cleaned) > _MAX_SNIPPET_CHARS:
+        return cleaned[: _MAX_SNIPPET_CHARS - 1] + "…"
+    return cleaned
+
+
+def _search_pattern(
+    pattern: re.Pattern[str],
+    parsed: ParsedDocument,
+) -> tuple[int | None, tuple[float, float, float, float] | None, str | None, float | None]:
+    for page in parsed.pages:
+        if page.ocr_blocks:
+            for blk in page.ocr_blocks:
+                if pattern.search(blk.text):
+                    return page.page_number, blk.bbox, blk.text, blk.confidence
+        if pattern.search(page.text):
+            m = pattern.search(page.text)
+            if m:
+                start = max(0, m.start() - 40)
+                end = min(len(page.text), m.end() + 60)
+                return page.page_number, None, page.text[start:end], page.ocr_avg_confidence
+    return None, None, None, None
+
+
+def _build_field_pattern(field_name: str, value: Any) -> re.Pattern[str] | None:
+    if value is None:
+        return None
+    if field_name in ("total_amount", "unit_price", "vat_amount", "subtotal"):
+        try:
+            d = Decimal(str(value))
+            int_str = str(int(d))
+        except Exception:
+            return None
+        # Allow optional spaces between digits (e.g. "16 664 591,25" matches "16664591.25").
+        spaced = r"[\s\u00a0]?".join(re.escape(ch) for ch in int_str)
+        return re.compile(spaced)
+    if field_name == "currency":
+        pat = _CURRENCY_PATTERNS.get(str(value).upper())
+        return re.compile(pat, re.I) if pat else re.compile(re.escape(str(value)), re.I)
+    if field_name in ("document_date", "invoice_date"):
+        s = str(value)
+        m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", s)
+        if not m:
+            return re.compile(re.escape(s))
+        yr, mo, dy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        month_alts = "|".join(_MONTH_RU_KZ.get(mo, ()))
+        parts = [
+            rf"(?<!\d)0?{dy}\.0?{mo}\.{yr}(?!\d)",
+            rf"[«\"']\s*0?{dy}\s*[»\"']\s*{mo:02d}\s*[.\-/]?\s*{yr}",
+            rf"\b{yr}-{mo:02d}-{dy:02d}\b",
+        ]
+        if month_alts:
+            parts.append(rf"0?{dy}\s*[»\"']?\s*(?:{month_alts})\w*\s*{yr}")
+        return re.compile("|".join(parts), re.I)
+    if field_name in ("document_number", "invoice_number"):
+        s = str(value).strip()
+        if not s:
+            return None
+        # Match tolerating optional whitespace around dashes/slashes.
+        tokens = [re.escape(ch) for ch in s if not ch.isspace()]
+        pat = r"\s*".join(tokens)
+        return re.compile(pat, re.I)
+    return re.compile(re.escape(str(value).strip()), re.I)
+
+
+def _evaluate_field(
+    *,
+    field_name: str,
+    value: Any | None,
+    parsed: ParsedDocument,
+    error_fields: set[str],
+    conflicts: dict[str, list[str]],
+    method: str,
+    is_optional_null: bool = False,
+    min_ocr_conf: float = _DEFAULT_MIN_OCR_CONFIDENCE,
+) -> FieldEvidence:
+    if value is None:
+        return FieldEvidence(
+            field_name=field_name,
+            value=None,
+            extraction_method=method,
+            review_status="missing" if not is_optional_null else "auto_accepted",
+            review_reasons=[] if is_optional_null else ["missing_value"],
+        )
+
+    reasons: list[str] = []
+    page_no: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
+    snippet: str | None = None
+    ocr_conf: float | None = None
+
+    pat = _build_field_pattern(field_name, value)
+    if pat is not None:
+        page_no, bbox, raw_snip, ocr_conf = _search_pattern(pat, parsed)
+        if raw_snip is not None:
+            snippet = _safe_snippet(raw_snip, field_name)
+        else:
+            reasons.append("ungrounded")
+
+    if field_name in ("document_number", "invoice_number") and _NUMBER_ARTIFACT_RE.search(
+        str(value)
+    ):
+        reasons.append("structural_artifact")
+
+    if ocr_conf is not None and ocr_conf < min_ocr_conf:
+        reasons.append("low_ocr_confidence")
+
+    field_conflicts = conflicts.get(field_name, [])
+    if field_conflicts:
+        reasons.extend(field_conflicts)
+
+    if field_name in error_fields:
+        status: ReviewStatus = "rejected"
+        reasons.append("validation_error")
+    elif field_conflicts:
+        status = "ambiguous"
+    elif reasons:
+        status = "needs_review"
+    else:
+        status = "auto_accepted"
+
+    return FieldEvidence(
+        field_name=field_name,
+        value=str(value) if isinstance(value, Decimal) else value,
+        source_page=page_no,
+        source_bbox=bbox,
+        source_text=snippet,
+        extraction_method=method,
+        ocr_confidence=ocr_conf,
+        review_status=status,
+        review_reasons=reasons,
+    )
+
+
+def _aggregate_doc_review_status(
+    validation: DiscrepancyReport | None,
+    evidence: dict[str, FieldEvidence],
+    critical_fields: tuple[str, ...],
+) -> ReviewStatus:
+    if validation is not None and not validation.is_valid:
+        return "rejected"
+
+    statuses = [evidence[f].review_status for f in critical_fields if f in evidence]
+    if any(s == "rejected" for s in statuses):
+        return "rejected"
+    if any(s == "ambiguous" for s in statuses):
+        return "ambiguous"
+    if any(s in ("needs_review", "missing") for s in statuses):
+        return "needs_review"
+    return "auto_accepted"
+
+
+def build_contract_evidence(
+    extracted: ContractActExtraction,
+    parsed: ParsedDocument,
+    validation: DiscrepancyReport,
+    reconcile_meta: ReconciliationMeta | None = None,
+) -> tuple[dict[str, FieldEvidence], ReviewStatus]:
+    """Build grounded FieldEvidence and document-level review_status for a contract or act."""
+    error_fields = {d.field for d in validation.discrepancies if d.severity == "error"}
+    conflicts = reconcile_meta.conflicts if reconcile_meta else {}
+    methods = reconcile_meta.field_methods if reconcile_meta else {}
+
+    doc_num_optional = extracted.document_type == "act" and extracted.document_number is None
+    evidence: dict[str, FieldEvidence] = {
+        "document_number": _evaluate_field(
+            field_name="document_number",
+            value=extracted.document_number,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=conflicts,
+            method=methods.get("document_number", "llm"),
+            is_optional_null=doc_num_optional,
+        ),
+        "document_date": _evaluate_field(
+            field_name="document_date",
+            value=str(extracted.document_date) if extracted.document_date else None,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=conflicts,
+            method=methods.get("document_date", "llm"),
+        ),
+        "currency": _evaluate_field(
+            field_name="currency",
+            value=extracted.currency,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=conflicts,
+            method=methods.get("currency", "llm"),
+        ),
+        "total_amount": _evaluate_field(
+            field_name="total_amount",
+            value=extracted.total_amount,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=conflicts,
+            method=methods.get("total_amount", "llm"),
+        ),
+        "unit_price": _evaluate_field(
+            field_name="unit_price",
+            value=extracted.unit_price,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=conflicts,
+            method=methods.get("unit_price", "llm"),
+            is_optional_null=True,
+        ),
+        "vat_mode": _evaluate_field(
+            field_name="vat_mode",
+            value=extracted.vat_mode,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=conflicts,
+            method=methods.get("vat_mode", "llm"),
+            is_optional_null=True,
+        ),
+    }
+
+    # Note: for unit_price_only_demoted, total_amount=None is intentional yet still needs review.
+    if reconcile_meta and reconcile_meta.unit_price_only_demoted:
+        evidence["total_amount"] = evidence["total_amount"].model_copy(
+            update={
+                "review_status": "needs_review",
+                "review_reasons": ["unit_price_only_contract"],
+            }
+        )
+
+    critical = ("document_number", "document_date", "currency", "total_amount")
+    doc_status = _aggregate_doc_review_status(validation, evidence, critical)
+    return evidence, doc_status
+
+
+def build_invoice_evidence(
+    invoice: Invoice,
+    parsed: ParsedDocument,
+    validation: DiscrepancyReport,
+) -> tuple[dict[str, FieldEvidence], ReviewStatus]:
+    """Build grounded FieldEvidence and document-level review_status for an Invoice."""
+    error_fields = {d.field for d in validation.discrepancies if d.severity == "error"}
+    evidence: dict[str, FieldEvidence] = {
+        "invoice_number": _evaluate_field(
+            field_name="invoice_number",
+            value=invoice.invoice_number,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts={},
+            method="llm",
+        ),
+        "invoice_date": _evaluate_field(
+            field_name="invoice_date",
+            value=str(invoice.invoice_date),
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts={},
+            method="llm",
+        ),
+        "currency": _evaluate_field(
+            field_name="currency",
+            value=invoice.currency,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts={},
+            method="llm",
+        ),
+        "total_amount": _evaluate_field(
+            field_name="total_amount",
+            value=invoice.total_amount,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts={},
+            method="llm",
+        ),
+        "vat_amount": _evaluate_field(
+            field_name="vat_amount",
+            value=invoice.vat_amount,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts={},
+            method="llm",
+        ),
+        "supplier.bin_iin": _evaluate_field(
+            field_name="supplier.bin_iin",
+            value=invoice.supplier.bin_iin,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts={},
+            method="llm",
+            is_optional_null=(invoice.currency != "KZT"),
+        ),
+    }
+    critical = ("invoice_number", "invoice_date", "currency", "total_amount")
+    doc_status = _aggregate_doc_review_status(validation, evidence, critical)
+    return evidence, doc_status

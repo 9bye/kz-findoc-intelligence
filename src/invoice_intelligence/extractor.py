@@ -25,35 +25,35 @@ SYSTEM_PROMPT = (
     "Rules:\n"
     "- Copy numbers, BIN/IIN, IBAN, and dates verbatim from the document.\n"
     "- Do NOT fix or recalculate arithmetic errors, VAT mismatches, or invalid dates.\n"
-    "- Use ISO date format YYYY-MM-DD for all dates (convert DD.MM.YYYY, «15» мая 2026, "
-    "'August 3, 2014', '19 april 2014', '02 Juillet 2015', '20-10-2015' to YYYY-MM-DD).\n"
+    "- Use ISO date format YYYY-MM-DD for all dates (convert DD.MM.YYYY, «DD» <month> YYYY, "
+    "'<Month> D, YYYY', 'D <month> YYYY', DD-MM-YYYY to YYYY-MM-DD).\n"
     "- Map document labels explicitly (never leave present fields null):\n"
-    "  * 'Счет на оплату №X' / 'Счет-фактура № X' / 'Invoice No' / 'Factuurnummer' / "
-    "'Facture n°' -> invoice_number (NEVER use 'Договор' or order ID)\n"
-    "  * 'Дата выписки' / 'от DD.MM.YYYY' / 'Invoice Date' / 'Factuurdatum' -> invoice_date\n"
+    "  * 'Счет на оплату №...' / 'Счет-фактура №...' / 'Төлем шоты №...' / 'Invoice No' "
+    "(or equivalent foreign invoice-number label) -> invoice_number "
+    "(NEVER use a contract reference or order ID)\n"
+    "  * 'Дата выписки' / 'от <date>' / 'Invoice Date' (or equivalent) -> invoice_date\n"
     "  * 'Дата поставки' -> delivery_date (null if absent)\n"
-    "  * 'Срок оплаты' / 'Due Date' / 'Date limite de paiement' -> due_date (null if absent)\n"
+    "  * 'Срок оплаты' / 'Due Date' (or equivalent) -> due_date (null if absent)\n"
     "  * 'Поставщик' / 'Бенефициар' / 'Жеткізуші' / 'From' / 'Sold By' -> supplier\n"
     "  * 'Покупатель' / 'Bill To' / 'Заказчик' -> buyer\n"
-    "  * 'Подытог' / 'Subtotal' / 'Exclusief BTW' / 'Montant EUR HT' -> subtotal\n"
-    "  * 'Итого к оплате' / 'Итого' / 'Всего по счету' / 'Total' / 'Grand Total' / "
-    "'Totaal' / 'Somme à payer' -> total_amount\n"
+    "  * 'Подытог' / 'Subtotal' / net-before-tax label -> subtotal\n"
+    "  * 'Итого к оплате' / 'Итого' / 'Всего по счету' / 'Барлығы' / 'Total' / "
+    "'Grand Total' (or equivalent total-due label) -> total_amount\n"
     "- Disambiguate KZ 1C payment-order headers carefully:\n"
-    "  * bin_iin: ONLY the 12-digit БИН/ИИН (e.g. '970340003759'). For non-KZ invoices "
+    "  * bin_iin: ONLY a 12-digit KZ БИН/ИИН/БСН/ЖСН. For non-KZ invoices "
     "without a 12-digit KZ BIN/IIN, set bin_iin to null. NEVER put IBAN, Kbe, or address "
     "into bin_iin.\n"
-    "  * iban: ONLY the bank account number (ИИК like 'KZ476012518540050123' or EU IBAN "
-    "like 'NL50INGB0683251309'), without Kbe ('17'/'19'), BIK, or KNP ('849'). Set null "
-    "if absent.\n"
-    "- Map currency to ISO-4217 code: KZT (тенге/KZT), USD ($/USD), EUR (€/EUR), "
+    "  * iban: ONLY the bank account number (20-char KZ ИИК starting with 'KZ' or "
+    "foreign IBAN), without Kbe, BIK, or KNP codes. Set null if absent.\n"
+    "- Map currency to ISO-4217 code: KZT (тенге/теңге/KZT), USD ($/USD), EUR (€/EUR), "
     "RUB (₽/RUB), INR (Rs/INR), GBP (£/GBP), CNY (¥/CNY).\n"
     "- Map VAT mode strictly:\n"
-    "  * 'НДС (12%)' or additive 12% VAT ('Стоимость без НДС' + 'НДС 12%') -> 'standard_12'\n"
-    "  * 'В том числе НДС 12%' or 'В том числе НДС:' with non-zero VAT -> 'included_12'\n"
-    "  * 'В том числе НДС 16%' -> 'included_16'\n"
-    "  * 'НДС (0%)' or 'В том числе НДС: 0.00' or 'Tax (0%)' -> 'zero_0'\n"
-    "  * 'Без НДС' or no VAT/tax on invoice -> 'exempt'\n"
-    "  * Foreign VAT/tax rates (BTW 21%, TVA 20%, CST/VAT 14.5%, etc.) -> 'other_tax'\n"
+    "  * Additive 12% VAT ('Стоимость без НДС' + 'НДС 12%') -> 'standard_12'\n"
+    "  * 'В том числе НДС 12%' or inclusive non-zero 12% VAT -> 'included_12'\n"
+    "  * 'В том числе НДС 16%' or inclusive non-zero 16% VAT -> 'included_16'\n"
+    "  * Explicit 0% VAT rate ('НДС 0%', 'ҚҚС 0%', 'Tax 0%') -> 'zero_0'\n"
+    "  * 'Без НДС' / 'НДС не облагается' / 'ҚҚС-сыз' or no VAT/tax on invoice -> 'exempt'\n"
+    "  * Non-KZ VAT/GST/sales tax rates -> 'other_tax'\n"
     "- Extract EVERY row from the items table as a separate line_items entry; "
     "do NOT merge or drop rows. If the invoice has no itemized table, emit one summary "
     "line item with quantity=1 and unit_price=line_total=total_amount.\n"
@@ -70,25 +70,27 @@ CONTRACT_ACT_SYSTEM_PROMPT = (
     "Rules:\n"
     "- Return null for ANY field that is absent, blank, or unreadable in the text. "
     "NEVER invent placeholders such as 'не указано', 'N/A', 'unknown', or document titles.\n"
-    "- document_number: ONLY the identifier (e.g. '09-2-1', '07-01-13', 'РАС-5-1'), "
-    "stripping prefixes like 'Договор', 'Договор поставки', '№', '#'. "
+    "- document_number: ONLY the identifier (<ID>), "
+    "stripping prefixes like 'Договор', 'Договор поставки', 'Келісімшарт', '№', '#'. "
     "If an act or contract has no number, return null.\n"
-    "- Cross-check BOTH Page 1 AND typed headers in 'Приложение №1 к Договору № ... от ...' "
-    "or 'СПЕЦИФИКАЦИЯ' — handwritten numbers/dates on Page 1 are often noisy in OCR, "
-    "while Attachment 1 repeats the clean typed contract number and date.\n"
-    "- document_date: ISO format YYYY-MM-DD (convert '«16» января 2023 года', '15.05.2022'). "
-    "Return null if missing or unreadable.\n"
+    "- Cross-check BOTH the main document header AND any attachment/specification reference "
+    "headers referencing the contract number and signing date.\n"
+    "- document_date: ISO format YYYY-MM-DD (convert 'DD.MM.YYYY' or '«DD» <month> YYYY'). "
+    "Return null if the document's OWN signing/issue date is missing or unreadable. "
+    "NEVER copy example dates or substitute dates from preamble references "
+    "(board protocols, letters, powers of attorney, orders, laws, or certificates).\n"
     "- CRITICAL total_amount vs unit_price distinction:\n"
     "  * Set total_amount ONLY when an overall contract/act total is stated "
-    "('общая сумма договора', 'стоимость договора', 'итого', 'всего на сумму').\n"
+    "('общая сумма договора', 'стоимость договора', 'жалпы сомасы', 'итого', 'барлығы').\n"
     "  * If ONLY a per-unit price is stated ('за единицу', 'цена за 1 шт.', "
-    "'стоимость одной единицы') with NO overall total, put it in unit_price and "
-    "set total_amount to null.\n"
-    "- currency: KZT (тенге/₸), RUB (руб/российских рублей), USD ($/USD), EUR (€/EUR), "
+    "'стоимость одной единицы', 'бірлік бағасы', 'per unit') with NO overall total, "
+    "put it in unit_price and set total_amount to null.\n"
+    "- currency: KZT (тенге/теңге/₸), RUB (руб/российских рублей), USD ($/USD), EUR (€/EUR), "
     "GBP, INR, CNY, or null if unclear.\n"
     "- vat_mode: standard_12 (additive 12%), included_12 (в том числе НДС 12%), "
     "included_16 (в том числе НДС 16%), zero_0 (explicit 0% VAT / ставка НДС 0%), "
-    "exempt (Без НДС), other_tax (foreign VAT/tax), or 'unknown' if VAT is not mentioned.\n"
+    "exempt (Без НДС / НДС не облагается / ҚҚС-сыз), other_tax (foreign VAT/tax), "
+    "or 'unknown' if VAT is not explicitly mentioned. Never assume included_12 by default.\n"
     "- supplier: Seller / Contractor / Поставщик / Исполнитель. "
     "buyer: Customer / Payer / Покупатель / Заказчик / Плательщик.\n"
 )
@@ -136,25 +138,31 @@ _ROOT_FIELD_DESCRIPTIONS: dict[str, str] = {
 
 _PARTY_FIELD_DESCRIPTIONS: dict[str, str] = {
     "bin_iin": (
-        "12-digit KZ BIN/IIN only (e.g. 970340003759), or null if absent/non-KZ; "
-        "never IBAN or address"
+        "12-digit KZ BIN/IIN/BSN/JSN only, or null if absent/non-KZ; "
+        "never IBAN, BIC, or address"
     ),
-    "iban": "Bank IBAN/ИИК only (e.g. KZ... or NL...), without Kbe/BIK, or null if absent",
+    "iban": (
+        "Bank IBAN/ИИК/ЖСК only (starting with country code), without Kbe/BIK, or null if absent"
+    ),
 }
 
 _CONTRACT_FIELD_DESCRIPTIONS: dict[str, str] = {
     "document_number": (
-        "Identifier only (e.g. '09-2-1', '07-01-13') without 'Договор'/'№', "
+        "Identifier only (<ID>) without document-type prefixes or '№', "
         "or null if unnumbered or unreadable"
     ),
-    "document_date": "Signed/issue date in YYYY-MM-DD, or null if absent or unreadable",
-    "total_amount": (
-        "Overall contract/act total only (общая сумма / итого). "
-        "MUST be null if only a per-unit price (за единицу) is given"
+    "document_date": (
+        "Document signing/issue date in YYYY-MM-DD, or null if absent/unreadable; "
+        "never substitute protocol/letter/POA dates from preamble"
     ),
-    "unit_price": "Per-unit price (за единицу) if stated, otherwise null",
+    "total_amount": (
+        "Overall contract/act total only (общая сумма / жалпы сомасы / итого). "
+        "MUST be null if only a per-unit price is given without an overall total"
+    ),
+    "unit_price": "Per-unit price if explicitly stated, otherwise null",
     "vat_mode": (
-        "standard_12, included_12, included_16, zero_0 (explicit 0%), exempt (Без НДС), "
+        "standard_12, included_12, included_16, zero_0 (explicit 0%), "
+        "exempt (Без НДС / НДС не облагается / ҚҚС-сыз), "
         "other_tax, or unknown if VAT is not mentioned"
     ),
 }

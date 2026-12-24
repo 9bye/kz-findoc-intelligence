@@ -25,10 +25,14 @@ class DocumentUploadResponse(BaseModel):
     filename: str
     content_sha256: str
     status: str
+    document_type: str | None = None
+    review_status: str | None = None
     idempotent_replay: bool
     page_count: int
     is_scanned_likely: bool
     scanned_page_numbers: list[int] = []
+    ocr_applied: bool = False
+    ocr_pages: list[int] = []
 
 
 class DocumentSummaryResponse(BaseModel):
@@ -38,6 +42,8 @@ class DocumentSummaryResponse(BaseModel):
     filename: str
     content_sha256: str
     status: str
+    document_type: str | None = None
+    review_status: str | None = None
     invoice_number: str | None = None
     invoice_date: date | None = None
     currency: str | None = None
@@ -65,6 +71,13 @@ class ExtractionRunResponse(BaseModel):
     completion_tokens: int
     estimated_cost_usd: float
     attempts: int
+    run_version: int = 1
+    pipeline_version: str | None = None
+    is_current: bool = True
+    ocr_engine: str | None = None
+    ocr_dpi: int | None = None
+    ocr_latency_ms: float | None = None
+    ocr_avg_confidence: float | None = None
     created_at: datetime
 
 
@@ -91,12 +104,18 @@ class DocumentDetailResponse(BaseModel):
     filename: str
     content_sha256: str
     status: str
+    document_type: str | None = None
+    review_status: str | None = None
     page_count: int
     is_scanned_likely: bool
     scanned_page_numbers: list[int] = []
+    ocr_applied: bool = False
+    ocr_pages: list[int] = []
     guardrail: GuardrailSummaryResponse
     pii_counts: dict[str, int]
     invoice: dict[str, Any] | None = None
+    extracted: dict[str, Any] | None = None
+    evidence: dict[str, Any] | None = None
     validation_summary: ValidationSummaryResponse | None = None
     extraction_runs: list[ExtractionRunResponse]
     error_message: str | None = None

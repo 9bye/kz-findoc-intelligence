@@ -26,6 +26,7 @@ _PATTERNS: dict[DocumentType, list[tuple[str, re.Pattern[str]]]] = {
     "invoice": [
         ("ru_schet_na_oplatu", re.compile(r"сч[её]т\s+на\s+оплату", re.I)),
         ("ru_schet_faktura", re.compile(r"сч[её]т[\s-]+фактур", re.I)),
+        ("kz_schet_payment", re.compile(r"төлем\s+шоты", re.I)),
         ("kz_shot_faktura", re.compile(r"шот[\s-]+фактур", re.I)),
         ("ru_esf", re.compile(r"\bэсф\b", re.I)),
         ("ru_payment_order", re.compile(r"образец\s+плат[её]жного\s+поручения", re.I)),
@@ -52,6 +53,8 @@ _PATTERNS: dict[DocumentType, list[tuple[str, re.Pattern[str]]]] = {
         ("ru_act_recon", re.compile(r"акт\s+сверки", re.I)),
         ("ru_act_rendering", re.compile(r"акт\s+об\s+оказании", re.I)),
         ("kz_act_works", re.compile(r"орындалған\s+жұмыстар", re.I)),
+        ("kz_act_services", re.compile(r"көрсетілген\s+қызметтер", re.I)),
+        ("kz_act_acceptance", re.compile(r"қабылдау[\s-]+тапсыру\s+акт", re.I)),
         ("ru_act_title", re.compile(r"^\s*акт\b", re.I | re.M)),
     ],
 }

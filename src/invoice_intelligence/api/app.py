@@ -35,7 +35,7 @@ from invoice_intelligence.db.models import DocumentRecord
 from invoice_intelligence.db.repository import DocumentRepository
 from invoice_intelligence.db.session import create_engine_and_sessionmaker, init_db
 from invoice_intelligence.extractor import LLMExtractor
-from invoice_intelligence.parser import ParsedDocument, parse_pdf
+from invoice_intelligence.parser import ParsedDocument, apply_ocr_to_parsed, parse_pdf
 from invoice_intelligence.pipeline import InvoicePipeline
 from invoice_intelligence.validator import Discrepancy, DiscrepancyReport
 
@@ -47,6 +47,7 @@ _ERR_PERSISTENCE_FAILED = "Failed to save processing results."
 _ERR_PROCESSING_FAILED = "Document processing failed."
 _ERR_INTERNAL = "Internal server error."
 _RETRYABLE_STATUSES = ("failed", "scanned_needs_ocr")
+_REPROCESSABLE_STATUSES = ("processed", "failed", "scanned_needs_ocr")
 
 
 def _to_summary(record: DocumentRecord) -> DocumentSummaryResponse:
@@ -55,6 +56,8 @@ def _to_summary(record: DocumentRecord) -> DocumentSummaryResponse:
         filename=record.filename,
         content_sha256=record.content_sha256,
         status=record.status,
+        document_type=record.document_type,
+        review_status=record.review_status,
         invoice_number=record.invoice_number,
         invoice_date=record.invoice_date,
         currency=record.currency,
@@ -74,14 +77,22 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
             discrepancy_count=record.validation.discrepancy_count,
             human_readable=record.validation.human_readable,
         )
+    current_run = next(
+        (r for r in reversed(record.extraction_runs) if getattr(r, "is_current", True)),
+        None,
+    )
     return DocumentDetailResponse(
         document_id=record.id,
         filename=record.filename,
         content_sha256=record.content_sha256,
         status=record.status,
+        document_type=record.document_type,
+        review_status=record.review_status,
         page_count=record.page_count,
         is_scanned_likely=record.is_scanned_likely,
         scanned_page_numbers=list(record.scanned_pages_json or []),
+        ocr_applied=bool(record.ocr_applied),
+        ocr_pages=list(record.ocr_pages_json or []),
         guardrail=GuardrailSummaryResponse(
             is_safe=record.guardrail_is_safe,
             risk_level=record.guardrail_risk_level,
@@ -89,6 +100,8 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
         ),
         pii_counts=record.pii_counts_json or {},
         invoice=record.extracted_invoice_json,
+        extracted=record.extracted_invoice_json,
+        evidence=current_run.evidence_json if current_run is not None else None,
         validation_summary=val_summary,
         extraction_runs=[
             ExtractionRunResponse(
@@ -99,6 +112,13 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
                 completion_tokens=run.completion_tokens,
                 estimated_cost_usd=run.estimated_cost_usd,
                 attempts=run.attempts,
+                run_version=run.run_version,
+                pipeline_version=run.pipeline_version,
+                is_current=run.is_current,
+                ocr_engine=run.ocr_engine,
+                ocr_dpi=run.ocr_dpi,
+                ocr_latency_ms=run.ocr_latency_ms,
+                ocr_avg_confidence=run.ocr_avg_confidence,
                 created_at=run.created_at,
             )
             for run in record.extraction_runs
@@ -119,10 +139,14 @@ def _to_upload_response(
         filename=record.filename,
         content_sha256=record.content_sha256,
         status=record.status,
+        document_type=record.document_type,
+        review_status=record.review_status,
         idempotent_replay=idempotent_replay,
         page_count=record.page_count,
         is_scanned_likely=record.is_scanned_likely,
         scanned_page_numbers=list(record.scanned_pages_json or []),
+        ocr_applied=bool(record.ocr_applied),
+        ocr_pages=list(record.ocr_pages_json or []),
     )
 
 
@@ -146,8 +170,9 @@ async def _process_and_persist(
     app: FastAPI,
     doc_id: str,
     parsed: ParsedDocument,
+    raw_bytes: bytes | None = None,
 ) -> DocumentRecord:
-    """Execute the InvoicePipeline on a parsed PDF and persist results atomically."""
+    """Apply deferred OCR (if enabled), execute InvoicePipeline, and persist atomically."""
     repo: DocumentRepository = app.state.repository
     session_factory = app.state.session_factory
     pipeline: InvoicePipeline = app.state.pipeline
@@ -156,7 +181,17 @@ async def _process_and_persist(
         await repo.mark_status(session, doc_id, "processing")
 
     try:
-        result = await anyio.to_thread.run_sync(lambda: pipeline.process_parsed(parsed))
+        def _run_sync():
+            effective = parsed
+            if (
+                raw_bytes is not None
+                and pipeline.ocr_engine is not None
+                and effective.scanned_page_numbers
+            ):
+                effective = apply_ocr_to_parsed(effective, raw_bytes, pipeline.ocr_engine)
+            return pipeline.process_parsed(effective)
+
+        result = await anyio.to_thread.run_sync(_run_sync)
     except Exception as exc:
         logger.error("Pipeline error document_id=%s error_type=%s", doc_id, type(exc).__name__)
         return await _mark_failed_in_new_session(app, doc_id, _ERR_PROCESSING_FAILED)
@@ -209,7 +244,7 @@ def create_app(
 
     app = FastAPI(
         title="Automated Invoice & Contract Intelligence Engine",
-        version="0.4.1",
+        version="0.7.0",
         description=(
             "Async PDF invoice processing API for Kazakhstan FinTech: "
             "pypdf parsing, prompt-injection guardrails, PII masking, "
@@ -254,7 +289,11 @@ def create_app(
         ] = False,
         retry: Annotated[
             bool,
-            Query(description="Re-queue processing if an existing document is failed"),
+            Query(description="Re-queue processing if an existing document is failed/scanned"),
+        ] = False,
+        force_reprocess: Annotated[
+            bool,
+            Query(description="Create a new versioned extraction run even if already processed"),
         ] = False,
     ) -> DocumentUploadResponse:
         cfg: Settings = request.app.state.settings
@@ -279,10 +318,10 @@ def create_app(
             )
 
         filename = (file.filename or "upload.pdf").replace("\r", "").replace("\n", "")[:255]
+        # Parse fast pypdf text layer ONLY before SHA-256 idempotency check (zero blocking OCR).
         try:
-            active_ocr = request.app.state.pipeline.ocr_engine
             parsed = await anyio.to_thread.run_sync(
-                lambda: parse_pdf(raw_bytes, filename=filename, ocr_engine=active_ocr)
+                lambda: parse_pdf(raw_bytes, filename=filename, ocr_engine=None)
             )
         except Exception as exc:
             logger.warning("PDF parse failed error_type=%s", type(exc).__name__)
@@ -291,7 +330,9 @@ def create_app(
                 detail=_ERR_INVALID_PDF,
             ) from exc
 
-        initial_status = "scanned_needs_ocr" if parsed.is_scanned_likely else "pending"
+        active_ocr = request.app.state.pipeline.ocr_engine
+        needs_scan_only = parsed.is_scanned_likely and active_ocr is None
+        initial_status = "scanned_needs_ocr" if needs_scan_only else "pending"
         async with session_factory() as session:
             record, created = await repo.create_or_get_by_sha256(
                 session,
@@ -304,17 +345,17 @@ def create_app(
             )
 
             if not created:
-                if (
-                    retry
-                    and record.status in _RETRYABLE_STATUSES
-                    and not parsed.is_scanned_likely
-                ):
-                    claimed = await repo.claim_retry(session, record.id, _RETRYABLE_STATUSES)
+                can_reprocess = force_reprocess and record.status in _REPROCESSABLE_STATUSES
+                can_retry = retry and record.status in _RETRYABLE_STATUSES
+                if (can_reprocess or can_retry) and not needs_scan_only:
+                    allowed = _REPROCESSABLE_STATUSES if can_reprocess else _RETRYABLE_STATUSES
+                    claimed = await repo.claim_retry(session, record.id, allowed)
                     if claimed:
                         logger.info(
-                            "Retry claimed document_id=%s sha256=%s",
+                            "Reprocess claimed document_id=%s sha256=%s force=%s",
                             record.id,
                             parsed.sha256[:12],
+                            can_reprocess,
                         )
                         record = await repo.get_by_id(session, record.id) or record
                     else:
@@ -331,16 +372,16 @@ def create_app(
                     )
                     return _to_upload_response(record, idempotent_replay=True)
 
-        if parsed.is_scanned_likely:
+        if needs_scan_only:
             response.status_code = status.HTTP_201_CREATED if sync else status.HTTP_202_ACCEPTED
             return _to_upload_response(record, idempotent_replay=False)
 
         if sync:
-            final_record = await _process_and_persist(request.app, record.id, parsed)
+            final_record = await _process_and_persist(request.app, record.id, parsed, raw_bytes)
             response.status_code = status.HTTP_201_CREATED
             return _to_upload_response(final_record, idempotent_replay=False)
 
-        background_tasks.add_task(_process_and_persist, request.app, record.id, parsed)
+        background_tasks.add_task(_process_and_persist, request.app, record.id, parsed, raw_bytes)
         response.status_code = status.HTTP_202_ACCEPTED
         return _to_upload_response(record, idempotent_replay=False)
 
