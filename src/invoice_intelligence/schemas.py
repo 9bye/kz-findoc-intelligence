@@ -20,16 +20,16 @@ VatMode = Literal[
 class Party(BaseModel):
     """Legal entity or individual entrepreneur participating in a transaction."""
 
-    name: str = Field(min_length=1)
-    bin_iin: str | None = None
-    iban: str | None = None
-    address: str | None = None
+    name: str = Field(min_length=1, max_length=512)
+    bin_iin: str | None = Field(default=None, max_length=64)
+    iban: str | None = Field(default=None, max_length=64)
+    address: str | None = Field(default=None, max_length=1000)
 
 
 class LineItem(BaseModel):
     """Single goods or service line on an invoice."""
 
-    description: str = Field(min_length=1)
+    description: str = Field(min_length=1, max_length=2000)
     quantity: Decimal = Field(ge=0)
     unit_price: Decimal
     line_total: Decimal
@@ -38,7 +38,7 @@ class LineItem(BaseModel):
 class Invoice(BaseModel):
     """Structured representation of a Kazakhstan or international invoice."""
 
-    invoice_number: str = Field(min_length=1)
+    invoice_number: str = Field(min_length=1, max_length=128)
     invoice_date: date
     delivery_date: date | None = None
     due_date: date | None = None
@@ -55,7 +55,7 @@ class Invoice(BaseModel):
 class ContractMeta(BaseModel):
     """Metadata extracted from a commercial contract."""
 
-    contract_number: str = Field(min_length=1)
+    contract_number: str = Field(min_length=1, max_length=128)
     signed_date: date
     effective_date: date | None = None
     expiration_date: date | None = None

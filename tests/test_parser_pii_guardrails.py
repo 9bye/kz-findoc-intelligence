@@ -42,6 +42,28 @@ def test_parse_pdf_detects_scanned_or_blank_pdf() -> None:
     assert parsed.page_count == 1
     assert parsed.is_scanned_likely is True
     assert parsed.text == ""
+    assert parsed.scanned_page_numbers == [1]
+    assert parsed.has_mixed_pages is False
+    assert len(parsed.pages) == 1
+    assert parsed.pages[0].is_scanned_likely is True
+
+
+def test_parse_pdf_detects_mixed_digital_and_scanned_pages() -> None:
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.drawString(50, 750, "Invoice INV-MIX-1 Date 2026-09-01 Total 112000.00 KZT")
+    c.showPage()
+    # Second page intentionally blank (simulates scanned attachment page).
+    c.showPage()
+    c.save()
+    parsed = parse_pdf(buf.getvalue(), filename="mixed.pdf")
+
+    assert parsed.page_count == 2
+    assert parsed.is_scanned_likely is False
+    assert parsed.has_mixed_pages is True
+    assert parsed.scanned_page_numbers == [2]
+    assert [p.is_scanned_likely for p in parsed.pages] == [False, True]
+    assert "INV-MIX-1" in parsed.text
 
 
 def test_mask_and_unmask_pii_roundtrip() -> None:

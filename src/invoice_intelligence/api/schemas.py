@@ -28,6 +28,7 @@ class DocumentUploadResponse(BaseModel):
     idempotent_replay: bool
     page_count: int
     is_scanned_likely: bool
+    scanned_page_numbers: list[int] = []
 
 
 class DocumentSummaryResponse(BaseModel):
@@ -92,6 +93,7 @@ class DocumentDetailResponse(BaseModel):
     status: str
     page_count: int
     is_scanned_likely: bool
+    scanned_page_numbers: list[int] = []
     guardrail: GuardrailSummaryResponse
     pii_counts: dict[str, int]
     invoice: dict[str, Any] | None = None

@@ -16,7 +16,7 @@ from invoice_intelligence.validator import DiscrepancyReport, InvoiceValidator
 class PipelineResult(BaseModel):
     """Complete outcome of processing a single PDF invoice through the pipeline."""
 
-    status: Literal["processed", "quarantined", "failed"]
+    status: Literal["processed", "quarantined", "scanned_needs_ocr", "failed"]
     parsed: ParsedDocument
     guardrail: GuardrailResult
     pii_counts: dict[str, int]
@@ -43,14 +43,25 @@ class InvoicePipeline:
         )
         self.block_on_injection = block_on_injection
 
-    def process_pdf(
+    def process_parsed(
         self,
-        source: Path | bytes,
-        filename: str | None = None,
+        parsed: ParsedDocument,
         seen_hashes: set[str] | None = None,
     ) -> PipelineResult:
-        """Process a single PDF document end-to-end."""
-        parsed = parse_pdf(source, filename=filename)
+        """Process an already-parsed PDF document without re-parsing."""
+        # Centralized scan guard: ensure zero LLM calls for pure scans when OCR is disabled.
+        if parsed.is_scanned_likely:
+            return PipelineResult(
+                status="scanned_needs_ocr",
+                parsed=parsed,
+                guardrail=GuardrailResult(
+                    is_safe=True,
+                    risk_level="low",
+                    findings=[],
+                    sanitized_text="",
+                ),
+                pii_counts={},
+            )
 
         if self.settings.guardrails_enabled:
             guardrail = scan_prompt_injection(parsed.text)
@@ -84,12 +95,13 @@ class InvoicePipeline:
         try:
             extraction = self.extractor.extract(text_for_llm, redactions=redactions)
         except Exception as exc:
+            # Avoid embedding raw exception messages that may contain PII, prompts, or secrets.
             return PipelineResult(
                 status="failed",
                 parsed=parsed,
                 guardrail=guardrail,
                 pii_counts=pii_counts,
-                error=str(exc),
+                error=f"Extraction failed ({type(exc).__name__})",
             )
 
         validation = self.validator.validate(
@@ -105,3 +117,13 @@ class InvoicePipeline:
             extraction=extraction,
             validation=validation,
         )
+
+    def process_pdf(
+        self,
+        source: Path | bytes,
+        filename: str | None = None,
+        seen_hashes: set[str] | None = None,
+    ) -> PipelineResult:
+        """Parse and process a single PDF document end-to-end."""
+        parsed = parse_pdf(source, filename=filename)
+        return self.process_parsed(parsed, seen_hashes=seen_hashes)

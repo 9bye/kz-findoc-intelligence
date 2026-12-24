@@ -17,6 +17,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 
 from invoice_intelligence.api.schemas import (
     DocumentDetailResponse,
@@ -34,11 +35,18 @@ from invoice_intelligence.db.models import DocumentRecord
 from invoice_intelligence.db.repository import DocumentRepository
 from invoice_intelligence.db.session import create_engine_and_sessionmaker, init_db
 from invoice_intelligence.extractor import LLMExtractor
-from invoice_intelligence.parser import parse_pdf
+from invoice_intelligence.parser import ParsedDocument, parse_pdf
 from invoice_intelligence.pipeline import InvoicePipeline
 from invoice_intelligence.validator import Discrepancy, DiscrepancyReport
 
 logger = logging.getLogger("invoice_intelligence.api")
+
+_ERR_INVALID_PDF = "Invalid or unreadable PDF file."
+_ERR_EXTRACTION_FAILED = "Invoice extraction failed."
+_ERR_PERSISTENCE_FAILED = "Failed to save processing results."
+_ERR_PROCESSING_FAILED = "Document processing failed."
+_ERR_INTERNAL = "Internal server error."
+_RETRYABLE_STATUSES = ("failed", "scanned_needs_ocr")
 
 
 def _to_summary(record: DocumentRecord) -> DocumentSummaryResponse:
@@ -73,6 +81,7 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
         status=record.status,
         page_count=record.page_count,
         is_scanned_likely=record.is_scanned_likely,
+        scanned_page_numbers=list(record.scanned_pages_json or []),
         guardrail=GuardrailSummaryResponse(
             is_safe=record.guardrail_is_safe,
             risk_level=record.guardrail_risk_level,
@@ -100,13 +109,45 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
     )
 
 
+def _to_upload_response(
+    record: DocumentRecord,
+    *,
+    idempotent_replay: bool,
+) -> DocumentUploadResponse:
+    return DocumentUploadResponse(
+        document_id=record.id,
+        filename=record.filename,
+        content_sha256=record.content_sha256,
+        status=record.status,
+        idempotent_replay=idempotent_replay,
+        page_count=record.page_count,
+        is_scanned_likely=record.is_scanned_likely,
+        scanned_page_numbers=list(record.scanned_pages_json or []),
+    )
+
+
+async def _mark_failed_in_new_session(
+    app: FastAPI,
+    doc_id: str,
+    safe_message: str,
+) -> DocumentRecord:
+    """Persist ``failed`` status in a fresh transaction after rollback or worker failure."""
+    repo: DocumentRepository = app.state.repository
+    session_factory = app.state.session_factory
+    async with session_factory() as err_session:
+        await repo.mark_status(err_session, doc_id, "failed", error_message=safe_message)
+        loaded = await repo.get_by_id(err_session, doc_id)
+        if loaded is None:  # pragma: no cover - defensive guard
+            raise RuntimeError(f"Document {doc_id} missing after failure update")
+        return loaded
+
+
 async def _process_and_persist(
     app: FastAPI,
     doc_id: str,
-    raw_bytes: bytes,
-    filename: str,
+    parsed: ParsedDocument,
 ) -> DocumentRecord:
-    """Execute the InvoicePipeline in a worker thread and persist results atomically."""
+    """Execute the InvoicePipeline on a parsed PDF and persist results atomically."""
     repo: DocumentRepository = app.state.repository
     session_factory = app.state.session_factory
     pipeline: InvoicePipeline = app.state.pipeline
@@ -115,26 +156,27 @@ async def _process_and_persist(
         await repo.mark_status(session, doc_id, "processing")
 
     try:
-        result = await anyio.to_thread.run_sync(
-            lambda: pipeline.process_pdf(raw_bytes, filename=filename)
-        )
+        result = await anyio.to_thread.run_sync(lambda: pipeline.process_parsed(parsed))
     except Exception as exc:
-        logger.exception("Pipeline failed unexpectedly for document_id=%s", doc_id)
-        async with session_factory() as session:
-            await repo.mark_status(session, doc_id, "failed", error_message=str(exc))
-            loaded = await repo.get_by_id(session, doc_id)
-            if loaded is None:  # pragma: no cover - defensive guard
-                raise RuntimeError(f"Document {doc_id} missing after failure update") from exc
-            return loaded
+        logger.error("Pipeline error document_id=%s error_type=%s", doc_id, type(exc).__name__)
+        return await _mark_failed_in_new_session(app, doc_id, _ERR_PROCESSING_FAILED)
 
-    async with session_factory() as session:
-        saved = await repo.save_pipeline_result(session, doc_id, result)
-    logger.info(
-        "Processed document_id=%s filename=%s status=%s",
-        doc_id,
-        filename,
-        saved.status,
-    )
+    safe_error: str | None = _ERR_EXTRACTION_FAILED if result.status == "failed" else None
+    try:
+        async with session_factory() as session:
+            saved = await repo.save_pipeline_result(
+                session,
+                doc_id,
+                result,
+                error_message=safe_error,
+            )
+    except Exception as exc:
+        # save_pipeline_result rolls back its own session; mark failed in a separate transaction
+        # so documents never remain stuck in 'processing' and raw DB errors never leak.
+        logger.error("Persistence error document_id=%s error_type=%s", doc_id, type(exc).__name__)
+        return await _mark_failed_in_new_session(app, doc_id, _ERR_PERSISTENCE_FAILED)
+
+    logger.info("Processed document_id=%s status=%s", doc_id, saved.status)
     return saved
 
 
@@ -167,7 +209,7 @@ def create_app(
 
     app = FastAPI(
         title="Automated Invoice & Contract Intelligence Engine",
-        version="0.4.0",
+        version="0.4.1",
         description=(
             "Async PDF invoice processing API for Kazakhstan FinTech: "
             "pypdf parsing, prompt-injection guardrails, PII masking, "
@@ -177,12 +219,22 @@ def create_app(
         lifespan=lifespan,
     )
 
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.error(
+            "Unhandled API error path=%s error_type=%s",
+            request.url.path,
+            type(exc).__name__,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": _ERR_INTERNAL},
+        )
+
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     async def health(request: Request) -> HealthResponse:
         cfg: Settings = request.app.state.settings
-        active_model = (
-            cfg.ollama_model if cfg.llm_provider == "local" else cfg.openai_model
-        )
+        active_model = cfg.ollama_model if cfg.llm_provider == "local" else cfg.openai_model
         return HealthResponse(
             status="ok",
             provider=cfg.llm_provider,
@@ -199,6 +251,10 @@ def create_app(
         sync: Annotated[
             bool,
             Query(description="Process inline instead of queuing in BackgroundTasks"),
+        ] = False,
+        retry: Annotated[
+            bool,
+            Query(description="Re-queue processing if an existing document is failed"),
         ] = False,
     ) -> DocumentUploadResponse:
         cfg: Settings = request.app.state.settings
@@ -222,99 +278,70 @@ def create_app(
                 detail="Only valid PDF files (%PDF header) are supported.",
             )
 
-        filename = file.filename or "upload.pdf"
+        filename = (file.filename or "upload.pdf").replace("\r", "").replace("\n", "")[:255]
         try:
             parsed = await anyio.to_thread.run_sync(
                 lambda: parse_pdf(raw_bytes, filename=filename)
             )
         except Exception as exc:
+            logger.warning("PDF parse failed error_type=%s", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Failed to parse PDF: {exc}",
+                detail=_ERR_INVALID_PDF,
             ) from exc
 
+        initial_status = "scanned_needs_ocr" if parsed.is_scanned_likely else "pending"
         async with session_factory() as session:
-            existing = await repo.get_by_sha256(session, parsed.sha256)
-            if existing is not None:
-                response.status_code = status.HTTP_200_OK
-                logger.info(
-                    "Idempotent replay document_id=%s sha256=%s",
-                    existing.id,
-                    parsed.sha256[:12],
-                )
-                return DocumentUploadResponse(
-                    document_id=existing.id,
-                    filename=existing.filename,
-                    content_sha256=existing.content_sha256,
-                    status=existing.status,
-                    idempotent_replay=True,
-                    page_count=existing.page_count,
-                    is_scanned_likely=existing.is_scanned_likely,
-                )
-
-            if parsed.is_scanned_likely:
-                record = await repo.create_document(
-                    session,
-                    filename=filename,
-                    content_sha256=parsed.sha256,
-                    page_count=parsed.page_count,
-                    is_scanned_likely=True,
-                    status="scanned_needs_ocr",
-                )
-                response.status_code = (
-                    status.HTTP_201_CREATED if sync else status.HTTP_202_ACCEPTED
-                )
-                return DocumentUploadResponse(
-                    document_id=record.id,
-                    filename=record.filename,
-                    content_sha256=record.content_sha256,
-                    status=record.status,
-                    idempotent_replay=False,
-                    page_count=record.page_count,
-                    is_scanned_likely=True,
-                )
-
-            record = await repo.create_document(
+            record, created = await repo.create_or_get_by_sha256(
                 session,
                 filename=filename,
                 content_sha256=parsed.sha256,
                 page_count=parsed.page_count,
-                is_scanned_likely=False,
-                status="pending",
+                is_scanned_likely=parsed.is_scanned_likely,
+                scanned_page_numbers=parsed.scanned_page_numbers,
+                status=initial_status,
             )
+
+            if not created:
+                if (
+                    retry
+                    and record.status in _RETRYABLE_STATUSES
+                    and not parsed.is_scanned_likely
+                ):
+                    claimed = await repo.claim_retry(session, record.id, _RETRYABLE_STATUSES)
+                    if claimed:
+                        logger.info(
+                            "Retry claimed document_id=%s sha256=%s",
+                            record.id,
+                            parsed.sha256[:12],
+                        )
+                        record = await repo.get_by_id(session, record.id) or record
+                    else:
+                        reloaded = await repo.get_by_id(session, record.id) or record
+                        response.status_code = status.HTTP_200_OK
+                        return _to_upload_response(reloaded, idempotent_replay=True)
+                else:
+                    response.status_code = status.HTTP_200_OK
+                    logger.info(
+                        "Idempotent replay document_id=%s sha256=%s status=%s",
+                        record.id,
+                        parsed.sha256[:12],
+                        record.status,
+                    )
+                    return _to_upload_response(record, idempotent_replay=True)
+
+        if parsed.is_scanned_likely:
+            response.status_code = status.HTTP_201_CREATED if sync else status.HTTP_202_ACCEPTED
+            return _to_upload_response(record, idempotent_replay=False)
 
         if sync:
-            final_record = await _process_and_persist(
-                request.app, record.id, raw_bytes, filename
-            )
+            final_record = await _process_and_persist(request.app, record.id, parsed)
             response.status_code = status.HTTP_201_CREATED
-            return DocumentUploadResponse(
-                document_id=final_record.id,
-                filename=final_record.filename,
-                content_sha256=final_record.content_sha256,
-                status=final_record.status,
-                idempotent_replay=False,
-                page_count=final_record.page_count,
-                is_scanned_likely=final_record.is_scanned_likely,
-            )
+            return _to_upload_response(final_record, idempotent_replay=False)
 
-        background_tasks.add_task(
-            _process_and_persist,
-            request.app,
-            record.id,
-            raw_bytes,
-            filename,
-        )
+        background_tasks.add_task(_process_and_persist, request.app, record.id, parsed)
         response.status_code = status.HTTP_202_ACCEPTED
-        return DocumentUploadResponse(
-            document_id=record.id,
-            filename=record.filename,
-            content_sha256=record.content_sha256,
-            status="pending",
-            idempotent_replay=False,
-            page_count=record.page_count,
-            is_scanned_likely=record.is_scanned_likely,
-        )
+        return _to_upload_response(record, idempotent_replay=False)
 
     @app.get("/documents", response_model=DocumentListResponse, tags=["documents"])
     async def list_documents(
@@ -356,9 +383,7 @@ def create_app(
         response_model=DocumentReportResponse,
         tags=["documents"],
     )
-    async def get_document_report(
-        request: Request, document_id: str
-    ) -> DocumentReportResponse:
+    async def get_document_report(request: Request, document_id: str) -> DocumentReportResponse:
         repo: DocumentRepository = request.app.state.repository
         session_factory = request.app.state.session_factory
         async with session_factory() as session:

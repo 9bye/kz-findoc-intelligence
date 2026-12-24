@@ -22,7 +22,7 @@ class DocumentEval(BaseModel):
 
     doc_id: str
     scenario: str
-    status: Literal["processed", "quarantined", "failed"]
+    status: Literal["processed", "quarantined", "scanned_needs_ocr", "failed"]
     guardrail_correct: bool
     validation_exact_match: bool | None
     field_scores: dict[str, bool]
