@@ -289,6 +289,32 @@ class DocumentRepository:
                         attempts=result.extraction.attempts,
                     )
                 )
+            elif result.contract_extraction is not None:
+                ext = result.contract_extraction.extracted
+                record.invoice_number = ext.document_number
+                record.invoice_date = ext.document_date
+                record.currency = ext.currency
+                record.supplier_name = ext.supplier.name
+                record.supplier_bin_iin = ext.supplier.bin_iin
+                record.buyer_name = ext.buyer.name
+                record.buyer_bin_iin = ext.buyer.bin_iin
+                record.vat_mode = ext.vat_mode
+                record.vat_amount = ext.vat_amount
+                record.total_amount = ext.total_amount
+                record.extracted_invoice_json = ext.model_dump(mode="json")
+
+                session.add(
+                    ExtractionRunRecord(
+                        document_id=doc_id,
+                        provider=result.contract_extraction.provider,
+                        model=result.contract_extraction.model,
+                        latency_ms=result.contract_extraction.latency_ms,
+                        prompt_tokens=result.contract_extraction.prompt_tokens,
+                        completion_tokens=result.contract_extraction.completion_tokens,
+                        estimated_cost_usd=result.contract_extraction.estimated_cost_usd,
+                        attempts=result.contract_extraction.attempts,
+                    )
+                )
 
             if result.validation is not None:
                 await session.execute(

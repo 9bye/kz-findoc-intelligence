@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from invoice_intelligence.kz_rules import validate_kz_bin_iin, validate_kz_iban
-from invoice_intelligence.schemas import Invoice
+from invoice_intelligence.schemas import ContractActExtraction, Invoice
 
 _TWO_PLACES = Decimal("0.01")
 
@@ -254,6 +254,136 @@ class InvoiceValidator:
         is_valid = not any(d.severity == "error" for d in issues)
         return DiscrepancyReport(
             invoice_number=invoice.invoice_number,
+            content_sha256=content_sha256,
+            is_valid=is_valid,
+            discrepancies=issues,
+        )
+
+    def validate_contract_act(
+        self,
+        doc: ContractActExtraction,
+        content_sha256: str | None = None,
+        seen_hashes: set[str] | None = None,
+    ) -> DiscrepancyReport:
+        """Apply business and compliance checks to a nullable ContractActExtraction."""
+        issues: list[Discrepancy] = []
+
+        if doc.document_number is None:
+            issues.append(
+                Discrepancy(
+                    code="MISSING_DOCUMENT_NUMBER",
+                    severity="warning",
+                    field="document_number",
+                    message="Document number is missing or unreadable",
+                )
+            )
+        if doc.document_date is None:
+            issues.append(
+                Discrepancy(
+                    code="MISSING_DOCUMENT_DATE",
+                    severity="warning",
+                    field="document_date",
+                    message="Document date is missing or unreadable",
+                )
+            )
+        if doc.total_amount is None:
+            issues.append(
+                Discrepancy(
+                    code="MISSING_TOTAL_AMOUNT",
+                    severity="warning",
+                    field="total_amount",
+                    message="Overall total amount is absent (e.g. unit-price-only agreement)",
+                )
+            )
+
+        if doc.expiration_date and doc.document_date and doc.expiration_date < doc.document_date:
+            issues.append(
+                Discrepancy(
+                    code="DATE_ORDER_INVALID",
+                    severity="error",
+                    field="expiration_date",
+                    message="Expiration date must not be earlier than document date",
+                    expected=f">= {doc.document_date}",
+                    actual=str(doc.expiration_date),
+                )
+            )
+        if doc.expiration_date and doc.effective_date and doc.expiration_date < doc.effective_date:
+            issues.append(
+                Discrepancy(
+                    code="DATE_ORDER_INVALID",
+                    severity="error",
+                    field="expiration_date",
+                    message="Expiration date must not be earlier than effective date",
+                    expected=f">= {doc.effective_date}",
+                    actual=str(doc.expiration_date),
+                )
+            )
+
+        is_kz_doc = doc.currency == "KZT"
+        sup_bin = doc.supplier.bin_iin
+        if sup_bin is not None and (is_kz_doc or (sup_bin.isdigit() and len(sup_bin) == 12)):
+            if not validate_kz_bin_iin(sup_bin):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_SUPPLIER_BIN",
+                        severity="error",
+                        field="supplier.bin_iin",
+                        message="Supplier BIN/IIN failed KZ mod-11 check digit",
+                        actual=sup_bin,
+                    )
+                )
+        buy_bin = doc.buyer.bin_iin
+        if buy_bin is not None and (is_kz_doc or (buy_bin.isdigit() and len(buy_bin) == 12)):
+            if not validate_kz_bin_iin(buy_bin):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_BUYER_BIN",
+                        severity="error",
+                        field="buyer.bin_iin",
+                        message="Buyer BIN/IIN failed KZ mod-11 check digit",
+                        actual=buy_bin,
+                    )
+                )
+
+        sup_iban = doc.supplier.iban
+        if sup_iban and (is_kz_doc or sup_iban.strip().upper().startswith("KZ")):
+            if not validate_kz_iban(sup_iban):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_SUPPLIER_IBAN",
+                        severity="error",
+                        field="supplier.iban",
+                        message="Supplier IBAN failed ISO 13616 mod-97 check",
+                        actual=sup_iban,
+                    )
+                )
+        buy_iban = doc.buyer.iban
+        if buy_iban and (is_kz_doc or buy_iban.strip().upper().startswith("KZ")):
+            if not validate_kz_iban(buy_iban):
+                issues.append(
+                    Discrepancy(
+                        code="INVALID_BUYER_IBAN",
+                        severity="error",
+                        field="buyer.iban",
+                        message="Buyer IBAN failed ISO 13616 mod-97 check",
+                        actual=buy_iban,
+                    )
+                )
+
+        if content_sha256 and seen_hashes is not None and content_sha256 in seen_hashes:
+            issues.append(
+                Discrepancy(
+                    code="DUPLICATE_DOCUMENT",
+                    severity="warning",
+                    field="content_sha256",
+                    message="Duplicate document content hash already processed",
+                    actual=content_sha256,
+                )
+            )
+
+        is_valid = not any(d.severity == "error" for d in issues)
+        return DiscrepancyReport(
+            invoice_number=doc.document_number or "UNNUMBERED",
             content_sha256=content_sha256,
             is_valid=is_valid,
             discrepancies=issues,

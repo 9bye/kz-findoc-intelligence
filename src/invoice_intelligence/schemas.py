@@ -64,3 +64,32 @@ class ContractMeta(BaseModel):
     total_value: Decimal | None = Field(default=None, gt=0)
     currency: Currency = "KZT"
     governing_law: str = "Republic of Kazakhstan"
+
+
+class ExtractedParty(BaseModel):
+    """Nullable party extraction contract so LLMs return null instead of guessing."""
+
+    name: str | None = Field(default=None, max_length=512)
+    bin_iin: str | None = Field(default=None, max_length=64)
+    iban: str | None = Field(default=None, max_length=64)
+
+
+class ContractActExtraction(BaseModel):
+    """Nullable extraction schema for contracts and free-form acts.
+
+    Decoupled from business validation: missing or unreadable fields remain ``None``
+    rather than forcing the LLM to hallucinate placeholders or per-unit prices.
+    """
+
+    document_type: Literal["contract", "act"]
+    document_number: str | None = Field(default=None, max_length=128)
+    document_date: date | None = None
+    currency: Currency | None = None
+    total_amount: Decimal | None = Field(default=None, ge=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    vat_mode: VatMode | Literal["unknown"] = "unknown"
+    vat_amount: Decimal | None = Field(default=None, ge=0)
+    supplier: ExtractedParty
+    buyer: ExtractedParty
+    effective_date: date | None = None
+    expiration_date: date | None = None

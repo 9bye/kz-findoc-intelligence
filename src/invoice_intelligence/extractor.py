@@ -2,6 +2,7 @@
 
 import copy
 import json
+import logging
 import re
 import time
 from typing import Any, Literal
@@ -12,7 +13,10 @@ from tenacity import retry, retry_if_exception, stop_after_attempt, wait_fixed
 
 from invoice_intelligence.config import Settings
 from invoice_intelligence.pii import unmask_pii
-from invoice_intelligence.schemas import Invoice
+from invoice_intelligence.schemas import ContractActExtraction, Invoice
+
+logger = logging.getLogger("invoice_intelligence.extractor")
+_MAX_OLLAMA_INPUT_CHARS = 12_500
 
 SYSTEM_PROMPT = (
     "You are a precise financial document extraction engine for Kazakhstan (1C / ЭСФ / Р-1) "
@@ -59,6 +63,36 @@ _PII_RULE = (
     "- Preserve PII placeholders such as [KZ_BIN_IIN_1] or [KZ_IBAN_1] verbatim if present.\n"
 )
 
+CONTRACT_ACT_SYSTEM_PROMPT = (
+    "You are a precise financial extraction engine for Kazakhstan and international "
+    "commercial contracts (договоры) and free-form acts (акты выполненных работ / услуг).\n"
+    "Extract fields strictly according to the provided JSON Schema and return ONLY valid JSON.\n"
+    "Rules:\n"
+    "- Return null for ANY field that is absent, blank, or unreadable in the text. "
+    "NEVER invent placeholders such as 'не указано', 'N/A', 'unknown', or document titles.\n"
+    "- document_number: ONLY the identifier (e.g. '09-2-1', '07-01-13', 'РАС-5-1'), "
+    "stripping prefixes like 'Договор', 'Договор поставки', '№', '#'. "
+    "If an act or contract has no number, return null.\n"
+    "- Cross-check BOTH Page 1 AND typed headers in 'Приложение №1 к Договору № ... от ...' "
+    "or 'СПЕЦИФИКАЦИЯ' — handwritten numbers/dates on Page 1 are often noisy in OCR, "
+    "while Attachment 1 repeats the clean typed contract number and date.\n"
+    "- document_date: ISO format YYYY-MM-DD (convert '«16» января 2023 года', '15.05.2022'). "
+    "Return null if missing or unreadable.\n"
+    "- CRITICAL total_amount vs unit_price distinction:\n"
+    "  * Set total_amount ONLY when an overall contract/act total is stated "
+    "('общая сумма договора', 'стоимость договора', 'итого', 'всего на сумму').\n"
+    "  * If ONLY a per-unit price is stated ('за единицу', 'цена за 1 шт.', "
+    "'стоимость одной единицы') with NO overall total, put it in unit_price and "
+    "set total_amount to null.\n"
+    "- currency: KZT (тенге/₸), RUB (руб/российских рублей), USD ($/USD), EUR (€/EUR), "
+    "GBP, INR, CNY, or null if unclear.\n"
+    "- vat_mode: standard_12 (additive 12%), included_12 (в том числе НДС 12%), "
+    "included_16 (в том числе НДС 16%), zero_0 (explicit 0% VAT / ставка НДС 0%), "
+    "exempt (Без НДС), other_tax (foreign VAT/tax), or 'unknown' if VAT is not mentioned.\n"
+    "- supplier: Seller / Contractor / Поставщик / Исполнитель. "
+    "buyer: Customer / Payer / Покупатель / Заказчик / Плательщик.\n"
+)
+
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _GPT4O_MINI_INPUT_USD_PER_1M = 0.15
 _GPT4O_MINI_OUTPUT_USD_PER_1M = 0.60
@@ -68,6 +102,19 @@ class ExtractionResult(BaseModel):
     """Structured extraction output with provider telemetry and cost metadata."""
 
     invoice: Invoice
+    provider: Literal["local", "openai"]
+    model: str
+    latency_ms: float
+    prompt_tokens: int
+    completion_tokens: int
+    estimated_cost_usd: float
+    attempts: int
+
+
+class ContractExtractionResult(BaseModel):
+    """Structured contract/act extraction output with provider telemetry and cost."""
+
+    extracted: ContractActExtraction
     provider: Literal["local", "openai"]
     model: str
     latency_ms: float
@@ -95,14 +142,26 @@ _PARTY_FIELD_DESCRIPTIONS: dict[str, str] = {
     "iban": "Bank IBAN/ИИК only (e.g. KZ... or NL...), without Kbe/BIK, or null if absent",
 }
 
+_CONTRACT_FIELD_DESCRIPTIONS: dict[str, str] = {
+    "document_number": (
+        "Identifier only (e.g. '09-2-1', '07-01-13') without 'Договор'/'№', "
+        "or null if unnumbered or unreadable"
+    ),
+    "document_date": "Signed/issue date in YYYY-MM-DD, or null if absent or unreadable",
+    "total_amount": (
+        "Overall contract/act total only (общая сумма / итого). "
+        "MUST be null if only a per-unit price (за единицу) is given"
+    ),
+    "unit_price": "Per-unit price (за единицу) if stated, otherwise null",
+    "vat_mode": (
+        "standard_12, included_12, included_16, zero_0 (explicit 0%), exempt (Без НДС), "
+        "other_tax, or unknown if VAT is not mentioned"
+    ),
+}
 
-def build_extraction_schema(allow_pii_placeholders: bool = False) -> dict[str, Any]:
-    """Build strict JSON Schema forcing explicit emission of every Invoice field."""
-    schema = copy.deepcopy(Invoice.model_json_schema())
+
+def _strip_defaults_and_require_all(schema: dict[str, Any]) -> None:
     defs = schema.get("$defs", {})
-
-    # Require every field, forbid extra keys, and strip defaults so Ollama's
-    # grammar-constrained decoding does not skip optional fields or default to null.
     object_schemas = [schema, *(obj for obj in defs.values() if isinstance(obj, dict))]
     for obj in object_schemas:
         props = obj.get("properties")
@@ -113,6 +172,16 @@ def build_extraction_schema(allow_pii_placeholders: bool = False) -> dict[str, A
         for prop in props.values():
             if isinstance(prop, dict):
                 prop.pop("default", None)
+
+
+def build_extraction_schema(allow_pii_placeholders: bool = False) -> dict[str, Any]:
+    """Build strict JSON Schema forcing explicit emission of every Invoice field."""
+    schema = copy.deepcopy(Invoice.model_json_schema())
+    defs = schema.get("$defs", {})
+
+    # Require every field, forbid extra keys, and strip defaults so Ollama's
+    # grammar-constrained decoding does not skip optional fields or default to null.
+    _strip_defaults_and_require_all(schema)
 
     root_props = schema.get("properties", {})
     for field_name, desc in _ROOT_FIELD_DESCRIPTIONS.items():
@@ -133,6 +202,23 @@ def build_extraction_schema(allow_pii_placeholders: bool = False) -> dict[str, A
             for branch in prop.get("anyOf", []):
                 if isinstance(branch, dict):
                     branch.pop("pattern", None)
+    return schema
+
+
+def build_contract_act_schema(allow_pii_placeholders: bool = False) -> dict[str, Any]:
+    """Build strict JSON Schema for nullable ContractActExtraction."""
+    schema = copy.deepcopy(ContractActExtraction.model_json_schema())
+    _strip_defaults_and_require_all(schema)
+
+    root_props = schema.get("properties", {})
+    for field_name, desc in _CONTRACT_FIELD_DESCRIPTIONS.items():
+        if isinstance(root_props.get(field_name), dict):
+            root_props[field_name]["description"] = desc
+
+    party_props = schema.get("$defs", {}).get("ExtractedParty", {}).get("properties", {})
+    for field_name, desc in _PARTY_FIELD_DESCRIPTIONS.items():
+        if isinstance(party_props.get(field_name), dict):
+            party_props[field_name]["description"] = desc
     return schema
 
 
@@ -188,9 +274,17 @@ class LLMExtractor:
         text: str,
         schema: dict[str, Any],
         allow_pii_placeholders: bool = False,
+        base_prompt: str = SYSTEM_PROMPT,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.ollama_base_url.rstrip('/')}/api/chat"
-        system_prompt = SYSTEM_PROMPT + (_PII_RULE if allow_pii_placeholders else "")
+        if len(text) > _MAX_OLLAMA_INPUT_CHARS:
+            logger.warning(
+                "Capping oversized Ollama input from %d to %d chars to prevent context shift",
+                len(text),
+                _MAX_OLLAMA_INPUT_CHARS,
+            )
+            text = text[:_MAX_OLLAMA_INPUT_CHARS]
+        system_prompt = base_prompt + (_PII_RULE if allow_pii_placeholders else "")
         payload = {
             "model": self.settings.ollama_model,
             "stream": False,
@@ -198,7 +292,7 @@ class LLMExtractor:
             "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"Extract invoice JSON from:\n\n{text}"},
+                {"role": "user", "content": f"Extract structured JSON from:\n\n{text}"},
             ],
         }
         response = client.post(url, json=payload)
@@ -215,10 +309,11 @@ class LLMExtractor:
         text: str,
         schema: dict[str, Any],
         allow_pii_placeholders: bool = False,
+        base_prompt: str = SYSTEM_PROMPT,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
-        system_prompt = SYSTEM_PROMPT + (_PII_RULE if allow_pii_placeholders else "")
+        system_prompt = base_prompt + (_PII_RULE if allow_pii_placeholders else "")
         schema_prompt = f"{system_prompt}\nJSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
         payload = {
             "model": self.settings.openai_model,
@@ -226,7 +321,7 @@ class LLMExtractor:
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": schema_prompt},
-                {"role": "user", "content": f"Extract invoice JSON from:\n\n{text}"},
+                {"role": "user", "content": f"Extract structured JSON from:\n\n{text}"},
             ],
         }
         response = client.post(url, headers=headers, json=payload)
@@ -238,23 +333,25 @@ class LLMExtractor:
         completion_tokens = int(usage.get("completion_tokens", 0))
         return raw_content, prompt_tokens, completion_tokens
 
-    def extract(
+    def _extract_model(
         self,
+        *,
         text: str,
+        model_cls: type[Invoice] | type[ContractActExtraction],
+        schema: dict[str, Any],
+        base_prompt: str,
         redactions: dict[str, str] | None = None,
-    ) -> ExtractionResult:
-        """Run extraction with retries, unmask PII if needed, and strictly validate Invoice."""
+    ) -> tuple[Any, Literal["local", "openai"], str, float, int, int, float, int]:
         provider = self.settings.llm_provider
         if provider == "openai" and not self.settings.openai_api_key.strip():
             raise ValueError("OPENAI_API_KEY is required when llm_provider='openai'")
 
         model = self.settings.ollama_model if provider == "local" else self.settings.openai_model
         allow_pii = bool(redactions)
-        schema = build_extraction_schema(allow_pii_placeholders=allow_pii)
         attempts = 0
         started = time.perf_counter()
 
-        def _execute(client: httpx.Client) -> tuple[Invoice, int, int]:
+        def _execute(client: httpx.Client) -> tuple[Any, int, int]:
             nonlocal attempts
 
             @retry(
@@ -263,34 +360,77 @@ class LLMExtractor:
                 wait=wait_fixed(self.retry_wait_seconds),
                 retry=retry_if_exception(_is_retryable_error),
             )
-            def _single_attempt() -> tuple[Invoice, int, int]:
+            def _single_attempt() -> tuple[Any, int, int]:
                 nonlocal attempts
                 attempts += 1
                 if provider == "local":
                     raw_content, p_tokens, c_tokens = self._call_ollama(
-                        client, text, schema, allow_pii_placeholders=allow_pii
+                        client,
+                        text,
+                        schema,
+                        allow_pii_placeholders=allow_pii,
+                        base_prompt=base_prompt,
                     )
                 else:
                     raw_content, p_tokens, c_tokens = self._call_openai(
-                        client, text, schema, allow_pii_placeholders=allow_pii
+                        client,
+                        text,
+                        schema,
+                        allow_pii_placeholders=allow_pii,
+                        base_prompt=base_prompt,
                     )
                 cleaned = _extract_json_payload(raw_content)
                 if redactions:
                     cleaned = unmask_pii(cleaned, redactions)
                 # Ensure valid JSON syntax before Pydantic validation so malformed JSON retries.
                 json.loads(cleaned)
-                invoice = Invoice.model_validate_json(cleaned)
-                return invoice, p_tokens, c_tokens
+                parsed_obj = model_cls.model_validate_json(cleaned)
+                return parsed_obj, p_tokens, c_tokens
 
             return _single_attempt()
 
         if self._http_client is not None:
-            invoice, prompt_tokens, completion_tokens = _execute(self._http_client)
+            parsed_obj, prompt_tokens, completion_tokens = _execute(self._http_client)
         else:
             with httpx.Client(timeout=self.settings.api_timeout) as client:
-                invoice, prompt_tokens, completion_tokens = _execute(client)
+                parsed_obj, prompt_tokens, completion_tokens = _execute(client)
 
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
+        est_cost = _estimate_cost(provider, prompt_tokens, completion_tokens)
+        return (
+            parsed_obj,
+            provider,
+            model,
+            latency_ms,
+            prompt_tokens,
+            completion_tokens,
+            est_cost,
+            attempts,
+        )
+
+    def extract(
+        self,
+        text: str,
+        redactions: dict[str, str] | None = None,
+    ) -> ExtractionResult:
+        """Run invoice extraction with retries, unmask PII if needed, and validate Invoice."""
+        schema = build_extraction_schema(allow_pii_placeholders=bool(redactions))
+        (
+            invoice,
+            provider,
+            model,
+            latency_ms,
+            prompt_tokens,
+            completion_tokens,
+            est_cost,
+            attempts,
+        ) = self._extract_model(
+            text=text,
+            model_cls=Invoice,
+            schema=schema,
+            base_prompt=SYSTEM_PROMPT,
+            redactions=redactions,
+        )
         return ExtractionResult(
             invoice=invoice,
             provider=provider,
@@ -298,6 +438,40 @@ class LLMExtractor:
             latency_ms=latency_ms,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
-            estimated_cost_usd=_estimate_cost(provider, prompt_tokens, completion_tokens),
+            estimated_cost_usd=est_cost,
+            attempts=attempts,
+        )
+
+    def extract_contract_act(
+        self,
+        text: str,
+        redactions: dict[str, str] | None = None,
+    ) -> ContractExtractionResult:
+        """Run nullable contract/act extraction with retries and PII unmasking."""
+        schema = build_contract_act_schema(allow_pii_placeholders=bool(redactions))
+        (
+            extracted,
+            provider,
+            model,
+            latency_ms,
+            prompt_tokens,
+            completion_tokens,
+            est_cost,
+            attempts,
+        ) = self._extract_model(
+            text=text,
+            model_cls=ContractActExtraction,
+            schema=schema,
+            base_prompt=CONTRACT_ACT_SYSTEM_PROMPT,
+            redactions=redactions,
+        )
+        return ContractExtractionResult(
+            extracted=extracted,
+            provider=provider,
+            model=model,
+            latency_ms=latency_ms,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            estimated_cost_usd=est_cost,
             attempts=attempts,
         )

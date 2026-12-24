@@ -1,4 +1,4 @@
-"""End-to-end document processing pipeline: parse -> guardrail -> PII -> extract -> validate."""
+"""End-to-end pipeline: parse -> scan guard -> route -> window -> guardrail -> PII -> extract."""
 
 from pathlib import Path
 from typing import Literal
@@ -6,27 +6,36 @@ from typing import Literal
 from pydantic import BaseModel
 
 from invoice_intelligence.config import Settings
-from invoice_intelligence.extractor import ExtractionResult, LLMExtractor
+from invoice_intelligence.extractor import (
+    ContractExtractionResult,
+    ExtractionResult,
+    LLMExtractor,
+)
 from invoice_intelligence.guardrails import GuardrailResult, scan_prompt_injection
 from invoice_intelligence.parser import ParsedDocument, parse_pdf
 from invoice_intelligence.pii import mask_pii
+from invoice_intelligence.router import DocumentType, classify_document
 from invoice_intelligence.validator import DiscrepancyReport, InvoiceValidator
+from invoice_intelligence.windowing import WindowedDocument, select_page_window
 
 
 class PipelineResult(BaseModel):
-    """Complete outcome of processing a single PDF invoice through the pipeline."""
+    """Complete outcome of processing a single PDF document through the pipeline."""
 
     status: Literal["processed", "quarantined", "scanned_needs_ocr", "failed"]
+    document_type: DocumentType = "invoice"
     parsed: ParsedDocument
+    windowed: WindowedDocument | None = None
     guardrail: GuardrailResult
     pii_counts: dict[str, int]
     extraction: ExtractionResult | None = None
+    contract_extraction: ContractExtractionResult | None = None
     validation: DiscrepancyReport | None = None
     error: str | None = None
 
 
 class InvoicePipeline:
-    """Orchestrate PDF parsing, security guardrails, PII masking, LLM extraction, and validation."""
+    """Orchestrate parsing, routing, windowing, guardrails, PII, LLM extraction, and validation."""
 
     def __init__(
         self,
@@ -63,20 +72,25 @@ class InvoicePipeline:
                 pii_counts={},
             )
 
+        route = classify_document(parsed)
+        windowed = select_page_window(parsed, document_type=route.document_type)
+
         if self.settings.guardrails_enabled:
-            guardrail = scan_prompt_injection(parsed.text)
+            guardrail = scan_prompt_injection(windowed.text)
         else:
             guardrail = GuardrailResult(
                 is_safe=True,
                 risk_level="low",
                 findings=[],
-                sanitized_text=parsed.text,
+                sanitized_text=windowed.text,
             )
 
         if self.block_on_injection and not guardrail.is_safe:
             return PipelineResult(
                 status="quarantined",
+                document_type=route.document_type,
                 parsed=parsed,
+                windowed=windowed,
                 guardrail=guardrail,
                 pii_counts={},
             )
@@ -92,13 +106,46 @@ class InvoicePipeline:
             redactions = mask_result.redactions
             pii_counts = mask_result.counts
 
+        if route.document_type in ("contract", "act"):
+            try:
+                contract_res = self.extractor.extract_contract_act(
+                    text_for_llm, redactions=redactions
+                )
+            except Exception as exc:
+                return PipelineResult(
+                    status="failed",
+                    document_type=route.document_type,
+                    parsed=parsed,
+                    windowed=windowed,
+                    guardrail=guardrail,
+                    pii_counts=pii_counts,
+                    error=f"Extraction failed ({type(exc).__name__})",
+                )
+            validation = self.validator.validate_contract_act(
+                contract_res.extracted,
+                content_sha256=parsed.sha256,
+                seen_hashes=seen_hashes,
+            )
+            return PipelineResult(
+                status="processed",
+                document_type=route.document_type,
+                parsed=parsed,
+                windowed=windowed,
+                guardrail=guardrail,
+                pii_counts=pii_counts,
+                contract_extraction=contract_res,
+                validation=validation,
+            )
+
         try:
             extraction = self.extractor.extract(text_for_llm, redactions=redactions)
         except Exception as exc:
             # Avoid embedding raw exception messages that may contain PII, prompts, or secrets.
             return PipelineResult(
                 status="failed",
+                document_type=route.document_type,
                 parsed=parsed,
+                windowed=windowed,
                 guardrail=guardrail,
                 pii_counts=pii_counts,
                 error=f"Extraction failed ({type(exc).__name__})",
@@ -111,7 +158,9 @@ class InvoicePipeline:
         )
         return PipelineResult(
             status="processed",
+            document_type=route.document_type,
             parsed=parsed,
+            windowed=windowed,
             guardrail=guardrail,
             pii_counts=pii_counts,
             extraction=extraction,
