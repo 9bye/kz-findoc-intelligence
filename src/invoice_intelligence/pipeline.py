@@ -12,6 +12,7 @@ from invoice_intelligence.extractor import (
     LLMExtractor,
 )
 from invoice_intelligence.guardrails import GuardrailResult, scan_prompt_injection
+from invoice_intelligence.ocr import OcrEngine, RapidOcrEngine
 from invoice_intelligence.parser import ParsedDocument, parse_pdf
 from invoice_intelligence.pii import mask_pii
 from invoice_intelligence.router import DocumentType, classify_document
@@ -43,6 +44,7 @@ class InvoicePipeline:
         extractor: LLMExtractor,
         validator: InvoiceValidator | None = None,
         block_on_injection: bool = True,
+        ocr_engine: OcrEngine | None = None,
     ) -> None:
         self.settings = settings
         self.extractor = extractor
@@ -51,6 +53,12 @@ class InvoicePipeline:
             tolerance=settings.math_tolerance,
         )
         self.block_on_injection = block_on_injection
+        if ocr_engine is not None:
+            self.ocr_engine: OcrEngine | None = ocr_engine
+        elif settings.ocr_enabled:
+            self.ocr_engine = RapidOcrEngine(dpi=settings.ocr_dpi, lang=settings.ocr_lang)
+        else:
+            self.ocr_engine = None
 
     def process_parsed(
         self,
@@ -174,5 +182,5 @@ class InvoicePipeline:
         seen_hashes: set[str] | None = None,
     ) -> PipelineResult:
         """Parse and process a single PDF document end-to-end."""
-        parsed = parse_pdf(source, filename=filename)
+        parsed = parse_pdf(source, filename=filename, ocr_engine=self.ocr_engine)
         return self.process_parsed(parsed, seen_hashes=seen_hashes)

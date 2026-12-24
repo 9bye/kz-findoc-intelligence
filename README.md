@@ -2,21 +2,23 @@
 
 Financial document processing pipeline targeting **Kazakhstan FinTech** compliance (BIN/IIN mod-11 check digits, KZ IBAN ISO 13616 mod-97, 12% VAT arithmetic, PII masking, adversarial prompt-injection guardrails, dual-provider LLM extraction, and automated field-level evals).
 
-> **Project status:** Phase 0, Phase 1 Core, Phase 2 (dual-provider LLM extraction, 50-PDF Golden Set evals, 14-PDF OOD stress test, RU report — tagged `v0.3.0-phase2-evals` on `main`), and Phase 3 (Async FastAPI + PostgreSQL/SQLAlchemy 2.0 + Alembic + Docker Compose on branch `phase3-api-postgres`) are implemented and tested.
+> **Project status:** Phases 0–4 are implemented, tested, and tagged on `main` (`v0.2.0-phase1-core` → `v0.6.0-phase4-ocr-fallback`): core KZ FinTech validation, dual-provider LLM extraction, async `FastAPI` + `PostgreSQL 16` + `Alembic` + `Docker Compose`, deterministic document router, page windowing with token-budget guard, nullable contract/act schema, and optional local CPU `RapidOCR PP-OCRv5 cyrillic` fallback.
 
 > **Project report (RU):** [PDF, 16 pages](docs/PROJECT_REPORT_RU.pdf) · [Markdown](docs/PROJECT_REPORT_RU.md) · [build & publishing guide](docs/README.md). A presentation-style technical overview of the repository snapshot `b8e8d44`: architecture, compliance and security, 50-PDF Golden Set and 14-PDF OOD results, limitations, roadmap, and reproducibility notes. All numbers are taken from `reports/`, tests, and CI; illustrations are generated programmatically.
 
 ## Pipeline Architecture
 
 ```text
-PDF invoice
+PDF (invoice / contract / act / scan)
    │
-   ├─ 1. Parse (pypdf)            → raw text, SHA-256 hash, scan detection
-   ├─ 2. Guardrail (scanner)      → strip zero-width chars, quarantine prompt injection
-   ├─ 3. PII Mask (cloud only)    → redact KZ IBAN, BIN/IIN, phone, email
-   ├─ 4. LLM Extract (extractor)  → Structured Outputs (Ollama local | OpenAI-compatible)
-   ├─ 5. Validate (deterministic) → Decimal math, 12% VAT, dates, BIN/IBAN, duplicates
-   └─ 6. Persist (PostgreSQL)     → SQLAlchemy 2.0 async + Alembic (idempotent by SHA-256)
+   ├─ 1. Parse (pypdf + OCR)      → page-level text, SHA-256, optional CPU RapidOCR on scanned pages
+   ├─ 2. Route (router.py)        → classify invoice | contract | act (title-first, pages 1–2)
+   ├─ 3. Window (windowing.py)    → high-signal page selection + hard token-budget guard
+   ├─ 4. Guardrail (scanner)      → strip zero-width chars, quarantine prompt injection
+   ├─ 5. PII Mask (cloud only)    → redact KZ IBAN, BIN/IIN, phone, email
+   ├─ 6. LLM Extract (extractor)  → Invoice or nullable ContractActExtraction (Ollama | OpenAI-compat)
+   ├─ 7. Validate (deterministic) → Decimal math, 12%/16% VAT, dates, BIN/IBAN, warnings/errors
+   └─ 8. Persist (PostgreSQL)     → SQLAlchemy 2.0 async + Alembic (ON CONFLICT idempotency + retry)
 ```
 
 ## Implemented Modules (`src/invoice_intelligence/`)
@@ -25,8 +27,11 @@ PDF invoice
 | --- | --- |
 | `config.py` | Typed `pydantic-settings` config (`llm_provider`: `local` or `openai`) |
 | `kz_rules.py` | Official KZ BIN/IIN mod-11 & ISO 13616 KZ IBAN mod-97 validators and deterministic generators |
-| `schemas.py` | Pydantic v2 contracts (`Party`, `LineItem`, `Invoice`, `ContractMeta`) using `Decimal` for money |
-| `parser.py` | `pypdf` text extraction, SHA-256 content hashing, and scanned-PDF heuristic |
+| `schemas.py` | Pydantic v2 contracts (`Party`, `LineItem`, `Invoice`, `ContractMeta`) plus nullable `ExtractedParty` & `ContractActExtraction` |
+| `parser.py` | Page-level `pypdf` extraction, SHA-256 hashing, mixed-page scan detection & selective OCR hook |
+| `ocr.py` | Optional pluggable CPU ONNX OCR (`RapidOcrEngine`, `PP-OCRv5 cyrillic` + `pypdfium2`, 0 VRAM) |
+| `router.py` | Deterministic `classify_document()` routing `invoice` / `contract` / `act` from pages 1–2 |
+| `windowing.py` | High-signal `select_page_window()` and conservative token-budget guard (eliminates Ollama `ptok=4098` overflow) |
 | `pii.py` | Reversible deterministic masking of KZ IBAN, email, KZ phone, and 12-digit BIN/IIN |
 | `guardrails.py` | EN/RU prompt-injection scanner and zero-width unicode sanitizer |
 | `validator.py` | Rule-based `InvoiceValidator` producing structured and human-readable `DiscrepancyReport` |
@@ -42,6 +47,8 @@ PDF invoice
 
 ```bash
 uv sync --dev
+# Optional local CPU ONNX OCR fallback (adds pypdfium2 + rapidocr + onnxruntime):
+uv sync --dev --extra ocr
 uv run ruff check .
 uv run pytest --cov=invoice_intelligence --cov-report=term-missing
 ```
@@ -116,7 +123,30 @@ To avoid overfitting to synthetic templates, the pipeline was evaluated on **14 
 - **Multipage 45-line invoice (`kz_03`):** timed out at `180 s` generating 45 structured `line_items` on a 4 GB GTX 1650 Ti (needs chunked/two-pass extraction or a faster/cloud model for long tables).
 - **Currency-prefixed decimal (`int_09` Stripe USD):** `qwen2.5:3b` emitted `"USD 480.00"` inside a `Decimal` field, cleanly rejected by strict Pydantic parsing.
 - **Multi-column 1C header (`kz_02`, `kz_04`):** `pypdf` flattened `ИИК + Кбе` right above `БИН`, causing the 3B model to place `KZ476012518540050123 17` into `supplier.bin_iin` — **and the deterministic `InvoiceValidator` caught `INVALID_SUPPLIER_BIN` automatically**, demonstrating why LLM extraction must always be gated by deterministic compliance validation.
-- **Image-only scans (`kz_07`, `kz_08`):** 100% detected and routed to `scanned_needs_ocr`; optional local OCR fallback (`rapidocr-onnxruntime` + `pypdfium2`) is planned for Phase 3+.
+- **Image-only scans (`kz_07`, `kz_08`):** 100% detected and routed to `scanned_needs_ocr` when `OCR_ENABLED=false`. With `OCR_ENABLED=true` (`RapidOCR PP-OCRv5 cyrillic`, CPU, `0 VRAM`), **`kz_07` (`invoices.kz` scan) scores 7/7 (100%)** in `5.9 s` CPU OCR, and `kz_08` (`4.3 s` CPU OCR) extracts end-to-end while `InvoiceValidator` catches the known 1C header BIN/VAT issue (`SUBTOTAL_MISMATCH`, `VAT_MISMATCH`, `INVALID_SUPPLIER_BIN`).
+
+### Real-World OOD Sample 2: Scanned KZ Contracts & Acts (`20 PDFs`, `113 pages`)
+
+A second real-world holdout set (gitignored in `data/real_samples/collected/` and `ocr_derived/`) tests **17 scanned Kazakhstan charity supply contracts** (up to 10 pages, ~26k chars Cyrillic) and **3 free-form acts** with handwritten numbers and dates — comparing the baseline pipeline against Phase 4a (`router` + nullable schema + `windowing`) and Phase 4b (`RapidOCR PP-OCRv5 cyrillic` on the original image scans):
+
+- **Original scans (`collected/`, `OCR_ENABLED=false`):** **20/20 (100%)** detected as `scanned_needs_ocr`, **0 LLM calls**, **0 `pypdf` warnings**.
+
+| Metric (`evaluate.py`, `qwen2.5:3b`) | Baseline (`main`, Tesseract) | Phase 4a (`v0.5.0`, Tesseract) | Phase 4b (`v0.6.0`, **RapidOCR `cyrillic v5`**) |
+| --- | --- | --- | --- |
+| Document Router | — | 20/20 (`17 contract`, `3 act`) | **20/20 (`17 contract`, `3 act`)** |
+| `processed` | 19/20 | 20/20 | **20/20 (100.0%)** |
+| Silent `ptok=4098` overflow | 3 docs (`01, 10, 15`) | **0** | **0** |
+| **`total_amount`** | 12/19 (63.2%) | 18/19 (94.7%) | **`19/19 (100.0%)`** |
+| **`currency`** | 19/20 (95.0%) | 20/20 (100.0%) | **`20/20 (100.0%)`** |
+| **`document_date`** | 5/20 (25.0%) | 4/20 (20.0%) | **`6/20 (30.0%)`** |
+| **`document_number`** | 4/17 (23.5%) | 6/17 (35.3%) | **`6/17 (35.3%)`** *(much cleaner strings)* |
+| `no_invented_total_02` | `false` | `false` | `false` *(unit-price-only `9M` on 3B)* |
+| CPU OCR latency (113 pages) | — | — | `6.0 s/page` (`683.4 s` total, `0 VRAM`) |
+| Avg LLM latency | `37.3 s` | **`26.1 s`** | `30.2 s` |
+
+**Honest Remaining Limitations (Sample 2):**
+- **Handwritten dates & numbers** (`document_date: 30.0%`, `document_number: 35.3%`): while `RapidOCR cyrillic v5` eliminated Tesseract's garbled tokens (e.g. `07-01-13` instead of `7%O7-73`, Kazakh `Қ` recognized accurately), handwritten digits still cause 1-character confusions (e.g. `D9-2-1`, `09-1`, `0g-0L-33`).
+- **Unit-price-only contract (`kz_ext_02`):** the nullable schema allows `total_amount: null`, yet the local 3B model still filled `9,000,000` into `total_amount` (`no_invented_total_02=false`). Stronger models (7B/cloud) or deterministic unit-price cross-checks are needed here.
 
 ## API Service & Docker Compose (Phase 3)
 
@@ -125,7 +155,7 @@ To avoid overfitting to synthetic templates, the pipeline was evaluated on **14 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Service liveness and active LLM provider/model |
-| `POST` | `/documents` | Upload PDF (`multipart/form-data`). Idempotent by `content_sha256` (`200` on replay). Queues via `BackgroundTasks` (`202`, default) or runs inline with `?sync=true` (`201`). Detects image-only scans (`scanned_needs_ocr`) |
+| `POST` | `/documents` | Upload PDF (`multipart/form-data`). Atomic `ON CONFLICT` idempotency by `content_sha256` (`200` on replay). Supports `?retry=true` for `failed`/`scanned_needs_ocr` docs, `BackgroundTasks` (`202`, default), or inline `?sync=true` (`201`) |
 | `GET` | `/documents` | Paginated document list with optional `?status=` filter |
 | `GET` | `/documents/{id}` | Full record: guardrail status, PII counts, extracted invoice JSON, validation summary, and LLM run telemetry |
 | `GET` | `/documents/{id}/report` | Structured + human-readable `DiscrepancyReport` (`409` if validation is unavailable yet) |
@@ -154,4 +184,6 @@ docker compose --profile local-ollama up --build
 
 - **Phase 0–1 (Done, `v0.2.0-phase1-core`):** KZ schemas, `pypdf` parser, PII masking, prompt-injection guardrails, deterministic `InvoiceValidator`, reproducible 50-PDF KZ golden set, `pytest` suite, and GitHub Actions CI.
 - **Phase 2 (Done, `v0.3.0-phase2-evals`):** Dual-provider LLM extractor (`Ollama` + OpenAI-compatible), end-to-end `InvoicePipeline`, field-level `evals` CLI, live `qwen2.5:3b` 50-PDF Golden Set benchmark (`99.2%`), 14-PDF real-world OOD benchmark (`v3 → v4`: `25% → 83.3%` processed), and Russian 16-page PDF/Markdown report (`docs/`).
-- **Phase 3 (Done on `phase3-api-postgres`):** Async `FastAPI` service (`POST /documents`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/report`, `GET /health`), `PostgreSQL` (`SQLAlchemy 2.0 async` + `Alembic`), idempotency by `sha256`, and `Docker Compose`.
+- **Phase 3 (Done, `v0.4.0-phase3-api-postgres` & `v0.4.1-phase3-reliability`):** Async `FastAPI` service, `PostgreSQL 16` (`SQLAlchemy 2.0 async` + `Alembic`), atomic `ON CONFLICT` idempotency (verified 8-way concurrent on real PG16), failure recovery & safe `?retry=true`, centralized scan guard, sanitized errors/logs, strict OOD matchers, and `Docker Compose`.
+- **Phase 4 (Done, `v0.5.0-phase4-router-windowing` & `v0.6.0-phase4-ocr-fallback`):** Deterministic document router (`invoice` / `contract` / `act`), nullable `ContractActExtraction` decoupled from business validation, page windowing with token-budget guard (`ptok=4098`: `3 → 0`), optional local CPU `RapidOCR PP-OCRv5 cyrillic` fallback (`total_amount`: `19/19` on 20 real scanned contracts/acts, `kz_07`: `7/7`).
+- **Phase 5 (Planned):** Independent holdout evaluation, quality dashboard / `Streamlit` human-in-the-loop review UI, and optional `pgvector` Contract Q&A (`GET /documents/{id}/qa`).
