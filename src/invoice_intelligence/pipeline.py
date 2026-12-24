@@ -3,9 +3,15 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from invoice_intelligence.config import Settings
+from invoice_intelligence.evidence import (
+    FieldEvidence,
+    ReviewStatus,
+    build_contract_evidence,
+    build_invoice_evidence,
+)
 from invoice_intelligence.extractor import (
     ContractExtractionResult,
     ExtractionResult,
@@ -15,6 +21,7 @@ from invoice_intelligence.guardrails import GuardrailResult, scan_prompt_injecti
 from invoice_intelligence.ocr import OcrEngine, RapidOcrEngine
 from invoice_intelligence.parser import ParsedDocument, parse_pdf
 from invoice_intelligence.pii import mask_pii
+from invoice_intelligence.reconciler import ReconciliationMeta, reconcile_contract_act
 from invoice_intelligence.router import DocumentType, classify_document
 from invoice_intelligence.validator import DiscrepancyReport, InvoiceValidator
 from invoice_intelligence.windowing import WindowedDocument, select_page_window
@@ -24,6 +31,7 @@ class PipelineResult(BaseModel):
     """Complete outcome of processing a single PDF document through the pipeline."""
 
     status: Literal["processed", "quarantined", "scanned_needs_ocr", "failed"]
+    review_status: ReviewStatus = "missing"
     document_type: DocumentType = "invoice"
     parsed: ParsedDocument
     windowed: WindowedDocument | None = None
@@ -31,6 +39,8 @@ class PipelineResult(BaseModel):
     pii_counts: dict[str, int]
     extraction: ExtractionResult | None = None
     contract_extraction: ContractExtractionResult | None = None
+    reconciliation: ReconciliationMeta | None = None
+    evidence: dict[str, FieldEvidence] = Field(default_factory=dict)
     validation: DiscrepancyReport | None = None
     error: str | None = None
 
@@ -45,6 +55,7 @@ class InvoicePipeline:
         validator: InvoiceValidator | None = None,
         block_on_injection: bool = True,
         ocr_engine: OcrEngine | None = None,
+        enable_reconciler: bool = True,
     ) -> None:
         self.settings = settings
         self.extractor = extractor
@@ -53,10 +64,15 @@ class InvoicePipeline:
             tolerance=settings.math_tolerance,
         )
         self.block_on_injection = block_on_injection
+        self.enable_reconciler = enable_reconciler
         if ocr_engine is not None:
             self.ocr_engine: OcrEngine | None = ocr_engine
         elif settings.ocr_enabled:
-            self.ocr_engine = RapidOcrEngine(dpi=settings.ocr_dpi, lang=settings.ocr_lang)
+            self.ocr_engine = RapidOcrEngine(
+                dpi=settings.ocr_dpi,
+                lang=settings.ocr_lang,
+                roi_ocr_enabled=settings.roi_ocr_enabled,
+            )
         else:
             self.ocr_engine = None
 
@@ -70,6 +86,7 @@ class InvoicePipeline:
         if parsed.is_scanned_likely:
             return PipelineResult(
                 status="scanned_needs_ocr",
+                review_status="missing",
                 parsed=parsed,
                 guardrail=GuardrailResult(
                     is_safe=True,
@@ -96,6 +113,7 @@ class InvoicePipeline:
         if self.block_on_injection and not guardrail.is_safe:
             return PipelineResult(
                 status="quarantined",
+                review_status="missing",
                 document_type=route.document_type,
                 parsed=parsed,
                 windowed=windowed,
@@ -122,6 +140,7 @@ class InvoicePipeline:
             except Exception as exc:
                 return PipelineResult(
                     status="failed",
+                    review_status="missing",
                     document_type=route.document_type,
                     parsed=parsed,
                     windowed=windowed,
@@ -129,19 +148,32 @@ class InvoicePipeline:
                     pii_counts=pii_counts,
                     error=f"Extraction failed ({type(exc).__name__})",
                 )
+            rec_meta: ReconciliationMeta | None = None
+            if self.enable_reconciler:
+                reconciled, rec_meta = reconcile_contract_act(contract_res.extracted, parsed)
+                contract_res = contract_res.model_copy(update={"extracted": reconciled})
             validation = self.validator.validate_contract_act(
                 contract_res.extracted,
                 content_sha256=parsed.sha256,
                 seen_hashes=seen_hashes,
             )
+            evidence, review_status = build_contract_evidence(
+                contract_res.extracted,
+                parsed,
+                validation,
+                reconcile_meta=rec_meta,
+            )
             return PipelineResult(
                 status="processed",
+                review_status=review_status,
                 document_type=route.document_type,
                 parsed=parsed,
                 windowed=windowed,
                 guardrail=guardrail,
                 pii_counts=pii_counts,
                 contract_extraction=contract_res,
+                reconciliation=rec_meta,
+                evidence=evidence,
                 validation=validation,
             )
 
@@ -151,6 +183,7 @@ class InvoicePipeline:
             # Avoid embedding raw exception messages that may contain PII, prompts, or secrets.
             return PipelineResult(
                 status="failed",
+                review_status="missing",
                 document_type=route.document_type,
                 parsed=parsed,
                 windowed=windowed,
@@ -164,14 +197,19 @@ class InvoicePipeline:
             content_sha256=parsed.sha256,
             seen_hashes=seen_hashes,
         )
+        evidence, review_status = build_invoice_evidence(
+            extraction.invoice, parsed, validation
+        )
         return PipelineResult(
             status="processed",
+            review_status=review_status,
             document_type=route.document_type,
             parsed=parsed,
             windowed=windowed,
             guardrail=guardrail,
             pii_counts=pii_counts,
             extraction=extraction,
+            evidence=evidence,
             validation=validation,
         )
 

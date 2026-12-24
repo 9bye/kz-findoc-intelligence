@@ -18,6 +18,7 @@ from invoice_intelligence.pipeline import InvoicePipeline
 _MONEY_TOLERANCE = Decimal("1.00")
 
 _MONTH_MAP: dict[str, int] = {
+    # Russian
     "января": 1,
     "февраля": 2,
     "марта": 3,
@@ -30,6 +31,20 @@ _MONTH_MAP: dict[str, int] = {
     "октября": 10,
     "ноября": 11,
     "декабря": 12,
+    # Kazakh
+    "қаңтар": 1,
+    "ақпан": 2,
+    "наурыз": 3,
+    "сәуір": 4,
+    "мамыр": 5,
+    "маусым": 6,
+    "шілде": 7,
+    "тамыз": 8,
+    "қыркүйек": 9,
+    "қазан": 10,
+    "қараша": 11,
+    "желтоқсан": 12,
+    # English
     "jan": 1,
     "january": 1,
     "feb": 2,
@@ -43,7 +58,6 @@ _MONTH_MAP: dict[str, int] = {
     "june": 6,
     "jul": 7,
     "july": 7,
-    "juillet": 7,
     "aug": 8,
     "august": 8,
     "sep": 9,
@@ -54,10 +68,38 @@ _MONTH_MAP: dict[str, int] = {
     "november": 11,
     "dec": 12,
     "december": 12,
+    # French
+    "janvier": 1,
+    "février": 2,
+    "fevrier": 2,
+    "mars": 3,
+    "avril": 4,
+    "mai": 5,
+    "juin": 6,
+    "juillet": 7,
+    "août": 8,
+    "aout": 8,
+    "septembre": 9,
+    "octobre": 10,
+    "novembre": 11,
+    "décembre": 12,
+    "decembre": 12,
+    # Dutch
+    "januari": 1,
+    "februari": 2,
+    "maart": 3,
+    "mei": 5,
+    "juni": 6,
+    "juli": 7,
+    "augustus": 8,
+    "oktober": 10,
 }
 
 _PAREN_RE = re.compile(r"\([^)]*\)")
-_QUOTED_RU_DATE_RE = re.compile(r"[«\"']?(\d{1,2})[»\"']?\s+([а-яёa-z]+)\s+(\d{4})", re.I)
+_QUOTED_RU_DATE_RE = re.compile(
+    r"[«\"']?(\d{1,2})[»\"']?\s+([а-яёәіңғүұқөһa-zûé]+)\s+(\d{4})",
+    re.I,
+)
 _EN_MONTH_FIRST_RE = re.compile(r"([a-z]+)\s+(\d{1,2}),?\s+(\d{4})", re.I)
 
 

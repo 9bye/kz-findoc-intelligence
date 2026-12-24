@@ -13,21 +13,44 @@ DEFAULT_MAX_WINDOW_CHARS = 10_500
 # Calibrated conservatively for noisy Cyrillic OCR (~0.49 tok/char observed on qwen2.5:3b).
 _TOKENS_PER_CHAR_UPPER_BOUND = 0.52
 
-_SPEC_RE = re.compile(r"спецификац", re.I)
+_SPEC_RE = re.compile(r"спецификац|техникалық\s+ерекшелік|ерекшелік", re.I)
 _MONEY_MARKER_RE = re.compile(
     r"общая\s+сумма|стоимость\s+договора|цена\s+договора|сумма\s+договора|"
+    r"жалпы\s+сомасы|шарт\s+сомасы|барлығы|"
     r"итого|всего\s+к\s+оплате|всего\s+на\s+сумму",
     re.I,
 )
 _REQUISITE_RE = re.compile(
-    r"реквизит|юридические\s+адреса|\bбин\b|\bиин\b|\bиик\b|\biban\b",
+    r"реквизит|юридические\s+адреса|заңды\s+мекенжай|\bбин\b|\bиин\b|\bиик\b|"
+    r"\bбсн\b|\bжсн\b|\bжск\b|\biban\b",
     re.I,
 )
-_CURRENCY_RE = re.compile(r"\bндс\b|тенге|рублей|\brub\b|\bkzt\b|\busd\b|\beur\b", re.I)
-_BLANK_ANNEX_RE = re.compile(
-    r"акт\s+при[её]ма[\s-]+передачи.*_{2,}|приложение\s*№\s*2.*_{2,}",
+_CURRENCY_RE = re.compile(
+    r"\bндс\b|\bққс\b|тенге|теңге|рублей|\brub\b|\bkzt\b|\busd\b|\beur\b",
+    re.I,
+)
+_FORM_MARKER_RE = re.compile(
+    r"форма\b|акт\s+при[её]ма[\s-]+передачи|акт\s+оказанных\s+услуг|"
+    r"қабылдау[\s-]+тапсыру\s+акт|\bзаявка\b|өтінім",
+    re.I,
+)
+_UNDERSCORE_RUN_RE = re.compile(r"_{3,}")
+_FILLED_MONEY_RE = re.compile(
+    r"(?:итого|всего|сумма|сомасы|барлығы|total).{0,40}\d[\d\s]{3,}",
     re.I | re.S,
 )
+
+
+def _is_blank_template_page(text: str) -> bool:
+    """Detect unfilled fill-in annex forms by blank-line density, independent of annex number."""
+    if not _FORM_MARKER_RE.search(text):
+        return False
+    # Never penalize a page that actually carries a filled financial total.
+    if _FILLED_MONEY_RE.search(text):
+        return False
+    runs = _UNDERSCORE_RUN_RE.findall(text)
+    long_runs = sum(1 for r in runs if len(r) >= 4)
+    return len(runs) >= 3 or long_runs >= 2
 
 
 class WindowedDocument(BaseModel):
@@ -62,7 +85,7 @@ def _score_page(page: ParsedPage, document_type: DocumentType) -> int:
         score += 150
     if _CURRENCY_RE.search(page.text):
         score += 80
-    if document_type == "contract" and _BLANK_ANNEX_RE.search(page.text):
+    if document_type == "contract" and _is_blank_template_page(page.text):
         score -= 250
     return score
 
