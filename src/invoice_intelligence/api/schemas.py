@@ -2,9 +2,9 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from invoice_intelligence.validator import DiscrepancyReport
 
@@ -44,6 +44,9 @@ class DocumentSummaryResponse(BaseModel):
     status: str
     document_type: str | None = None
     review_status: str | None = None
+    human_review_decision: str | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
     invoice_number: str | None = None
     invoice_date: date | None = None
     currency: str | None = None
@@ -106,6 +109,11 @@ class DocumentDetailResponse(BaseModel):
     status: str
     document_type: str | None = None
     review_status: str | None = None
+    human_review_decision: str | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    human_overrides: dict[str, Any] | None = None
     page_count: int
     is_scanned_likely: bool
     scanned_page_numbers: list[int] = []
@@ -130,3 +138,60 @@ class DocumentReportResponse(BaseModel):
     status: str
     report: DiscrepancyReport
     human_readable: str
+
+
+class DocumentReviewOverrides(BaseModel):
+    """Whitelisted top-level document fields editable during human review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_number: str | None = Field(default=None, max_length=128)
+    invoice_date: date | None = None
+    currency: str | None = Field(default=None, max_length=8)
+    total_amount: Decimal | None = None
+    supplier_name: str | None = Field(default=None, max_length=512)
+    supplier_bin_iin: str | None = Field(default=None, max_length=64)
+    buyer_name: str | None = Field(default=None, max_length=512)
+    buyer_bin_iin: str | None = Field(default=None, max_length=64)
+    vat_mode: str | None = Field(default=None, max_length=32)
+    vat_amount: Decimal | None = None
+
+
+class DocumentReviewRequest(BaseModel):
+    """Request payload for submitting a human-in-the-loop review decision."""
+
+    decision: Literal["approved", "rejected", "edited"]
+    reviewer: str = Field(min_length=1, max_length=128)
+    notes: str | None = Field(default=None, max_length=2000)
+    overrides: DocumentReviewOverrides | None = None
+
+    @model_validator(mode="after")
+    def _validate_review_payload(self) -> "DocumentReviewRequest":
+        if not self.reviewer.strip():
+            raise ValueError("reviewer must not be blank.")
+        override_fields = (
+            self.overrides.model_dump(exclude_unset=True) if self.overrides is not None else {}
+        )
+        if self.decision == "edited" and not override_fields:
+            raise ValueError("overrides must include at least one field when decision is 'edited'.")
+        if self.decision != "edited" and override_fields:
+            raise ValueError("overrides are only allowed when decision is 'edited'.")
+        return self
+
+
+class MetricsSummaryResponse(BaseModel):
+    """Aggregated operational and quality metrics across stored documents."""
+
+    total_documents: int
+    by_status: dict[str, int]
+    by_document_type: dict[str, int]
+    by_review_status: dict[str, int]
+    by_human_decision: dict[str, int]
+    human_reviewed_count: int
+    processed_count: int
+    auto_accept_rate: float
+    validation_pass_rate: float | None = None
+    avg_llm_latency_ms: float | None = None
+    avg_ocr_latency_ms: float | None = None
+    total_estimated_cost_usd: float
+    ocr_applied_count: int
