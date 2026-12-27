@@ -1,7 +1,7 @@
 # Automated Invoice & Contract Intelligence Engine — технический обзор проекта
 
 > **Срез репозитория:** ветка `phase2-extraction-evals`, коммит `b8e8d44` (22.12.2026).
-> **Автор:** Rauan Togyzbai · [github.com/9bye/ai-engineer-journey](https://github.com/9bye/ai-engineer-journey)
+> **Автор:** Rauan Togyzbai · [github.com/9bye/kz-findoc-intelligence](https://github.com/9bye/kz-findoc-intelligence)
 > **PDF-версия:** [`PROJECT_REPORT_RU.pdf`](PROJECT_REPORT_RU.pdf) (16 страниц A4 landscape, с закладками и метаданными).
 
 Документ описывает **фактическое состояние** проекта: архитектуру, реализованные модули, комплаенс и безопасность, результаты 50-PDF Golden Set и 14-PDF OOD-стресс-теста, ограничения и роадмап. Все числа сверены с кодом, тестами и JSON-отчётами в `reports/` на коммите `b8e8d44`. Планы помечены как Next / Planned и не выдаются за готовый результат.

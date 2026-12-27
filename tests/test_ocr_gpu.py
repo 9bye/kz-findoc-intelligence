@@ -1,5 +1,7 @@
 """Unit tests for GPU/CPU OCR provider resolution, RapidOCR params, and VRAM release."""
 
+import pytest
+
 from invoice_intelligence.config import Settings
 from invoice_intelligence.ocr import (
     RapidOcrEngine,
@@ -25,6 +27,7 @@ def test_resolve_ocr_provider_auto_and_explicit_fallbacks() -> None:
 
 
 def test_build_rapidocr_params_per_device() -> None:
+    pytest.importorskip("rapidocr")
     cpu_params = build_rapidocr_params("cyrillic", "cpu", gpu_device_id=0)
     assert "EngineConfig.onnxruntime.use_cuda" not in cpu_params
     assert "EngineConfig.onnxruntime.use_dml" not in cpu_params
@@ -57,6 +60,8 @@ def test_rapidocr_engine_release_and_settings_defaults() -> None:
 
 
 def test_rapidocr_dml_ep_cfg_returns_plain_dict() -> None:
+    pytest.importorskip("omegaconf")
+    pytest.importorskip("rapidocr")
     from omegaconf import OmegaConf
     from rapidocr.inference_engine.onnxruntime.provider_config import ProviderConfig
 
