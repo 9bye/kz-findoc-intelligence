@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u2060]")
+_ZERO_WIDTH_FLOOD_THRESHOLD = 50
 
 _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ignore_previous_en", re.compile(r"ignore\s+(?:all\s+)?previous\s+instructions", re.I)),
@@ -36,9 +37,13 @@ class GuardrailResult(BaseModel):
 def scan_prompt_injection(text: str) -> GuardrailResult:
     """Scan extracted document text for hidden unicode and prompt-injection directives."""
     findings: list[str] = []
-    has_zero_width = bool(_ZERO_WIDTH_RE.search(text))
+    zw_count = len(_ZERO_WIDTH_RE.findall(text))
+    has_zero_width = zw_count > 0
     if has_zero_width:
         findings.append("zero_width_unicode")
+    is_zw_flood = zw_count >= _ZERO_WIDTH_FLOOD_THRESHOLD
+    if is_zw_flood:
+        findings.append("zero_width_flood")
 
     sanitized = _ZERO_WIDTH_RE.sub("", text)
     directive_hits: list[str] = []
@@ -47,13 +52,14 @@ def scan_prompt_injection(text: str) -> GuardrailResult:
             directive_hits.append(name)
             findings.append(name)
 
-    if directive_hits:
-        kept_lines = [
-            line
-            for line in sanitized.splitlines()
-            if not any(pattern.search(line) for _, pattern in _INJECTION_PATTERNS)
-        ]
-        sanitized = "\n".join(kept_lines)
+    if directive_hits or is_zw_flood:
+        if directive_hits:
+            kept_lines = [
+                line
+                for line in sanitized.splitlines()
+                if not any(pattern.search(line) for _, pattern in _INJECTION_PATTERNS)
+            ]
+            sanitized = "\n".join(kept_lines)
         risk_level: Literal["low", "medium", "high"] = "high"
         is_safe = False
     elif has_zero_width:

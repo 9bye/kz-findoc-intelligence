@@ -53,8 +53,14 @@ _PER_UNIT_RE = re.compile(
     re.I,
 )
 _AGG_TOTAL_RE = re.compile(
-    r"общая\s+(?:сумма|стоимость)|всего\s+(?:на\s+сумму|к\s+оплате)|"
-    r"\bитого\b|жалпы\s+сомасы|барлығы|grand\s+total|total\s+contract\s+value",
+    r"общая\s+(?:сумма|стоимость)|всего(?:\s+(?:на\s+сумму|к\s+оплате))?|"
+    r"\bитого\b|жалпы\s+сомасы|барлығы|grand\s+total|total\s+contract\s+value|"
+    r"total\s+to\s+be\s+paid|total\s+amount|\btotal\s*:",
+    re.I,
+)
+_TABLE_HEADER_COLS_RE = re.compile(
+    r"\b(?:кол-во|количество|саны|qty|сумма|сомасы|total\s+price|"
+    r"стоимость\s+с\s+ндс|ед\.?\s*изм)\b",
     re.I,
 )
 _CONTRACT_PRICE_RE = re.compile(
@@ -87,7 +93,8 @@ _KBE_RE = re.compile(r"^(?:kbe|кбе)\s*\d*$", re.I)
 _TWELVE_DIGITS_RE = re.compile(r"^\d{12}$")
 
 _TITLE_ANCHOR_RE = re.compile(
-    r"\bдоговор\b|\bкелісімшарт\b|\bконтракт\b|\bакт\b|\bсч[её]т\b|\binvoice\b",
+    r"\bдоговор\b|\bкелісім[\s-]?шарт\b|туралы\s+шарт\w*|қосымша\s+келісім|"
+    r"\bконтракт\b|\bакт\b|\bсч[её]т\b|\binvoice\b",
     re.I,
 )
 _ANNEX_HEADER_RE = re.compile(
@@ -97,7 +104,11 @@ _ANNEX_HEADER_RE = re.compile(
 )
 _PREAMBLE_DISTRACTOR_RE = re.compile(
     r"(?:протокол|письм[оа]|доверенност|распоряжени|решени|постановлени|"
-    r"приказ|свидетельств|закон|кодекс|хаттама|сенімхат|бұйрық|қаулы|хат)",
+    r"приказ|свидетельств|закон|кодекс|заң\w*|хаттама|сенімхат|бұйрық|қаулы|хат)",
+    re.I,
+)
+_STATUTORY_NUM_RE = re.compile(
+    r"\b(?:заң\w*|закон\w*|кодекс\w*|приказ\w*|бұйрық\w*|қаулы\w*|постановлени\w*)\b",
     re.I,
 )
 _SAFE_DATE_HOMOGLYPH_RE = re.compile(
@@ -112,6 +123,7 @@ _QUOTED_NUMERIC_DATE_RE = re.compile(
     r"[«\"']\s*(\d{1,2})\s*[»\"']\s*(\d{2})\s*[.\-/]?\s*(\d{4})"
 )
 _NUMERIC_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)")
+_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _ID_CHAR = r"A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ0-9"
 _HEADER_NUM_RE = re.compile(
     rf"(?:№|N|#)\s*([{_ID_CHAR}](?:[{_ID_CHAR}/]|\s*-\s*(?=[{_ID_CHAR}])){{1,32}})",
@@ -188,10 +200,12 @@ def _sentence_window(txt: str, start: int, end: int, pad: int = 140) -> str:
     return txt[left_lim:right_lim]
 
 
-def _find_amount_contexts(value: Decimal, parsed: ParsedDocument) -> list[str]:
-    """Find surrounding sentence-scoped windows for every literal occurrence of an amount."""
+def _find_amount_line_contexts(
+    value: Decimal, parsed: ParsedDocument
+) -> list[tuple[str, str, str]]:
+    """Find (line_text, prev_line, sentence_window) for each literal occurrence of an amount."""
     target = value.quantize(Decimal("0.01"))
-    windows: list[str] = []
+    contexts: list[tuple[str, str, str]] = []
     for page in parsed.pages:
         txt = page.text
         for m in _AMOUNT_TOKEN_RE.finditer(txt):
@@ -204,8 +218,19 @@ def _find_amount_contexts(value: Decimal, parsed: ParsedDocument) -> list[str]:
             except Exception:
                 continue
             if cand == target:
-                windows.append(_sentence_window(txt, m.start(), m.end()))
-    return windows
+                line_start = txt.rfind("\n", 0, m.start()) + 1
+                line_end = txt.find("\n", m.end())
+                if line_end == -1:
+                    line_end = len(txt)
+                line_text = txt[line_start:line_end]
+                if line_start > 0:
+                    prev_end = line_start - 1
+                    prev_start = txt.rfind("\n", 0, prev_end) + 1
+                    prev_line = txt[prev_start:prev_end]
+                else:
+                    prev_line = ""
+                contexts.append((line_text, prev_line, _sentence_window(txt, m.start(), m.end())))
+    return contexts
 
 
 def reconcile_contract_amounts(
@@ -215,24 +240,41 @@ def reconcile_contract_amounts(
     """Demote unit-price-only amounts out of ``total_amount`` without overfitting to doc IDs.
 
     Preserves ``total_amount == unit_price`` when an explicit aggregate total or qty == 1
-    total exists in the document.
+    total exists in the document, and ignores multi-column table header lines.
     """
     notes: list[str] = []
     if extracted.total_amount is None:
         return extracted, notes, False
 
-    windows = _find_amount_contexts(extracted.total_amount, parsed)
-    if not windows:
+    if extracted.unit_price is not None and extracted.unit_price.quantize(
+        Decimal("0.01")
+    ) != extracted.total_amount.quantize(Decimal("0.01")):
+        return extracted, notes, False
+
+    contexts = _find_amount_line_contexts(extracted.total_amount, parsed)
+    if not contexts:
         return extracted, notes, False
 
     full_text = parsed.text
     has_per_unit_ctx = False
     has_clean_agg_ctx = False
 
-    for win in windows:
-        per_unit_here = bool(_PER_UNIT_RE.search(win))
-        agg_here = bool(_AGG_TOTAL_RE.search(win))
-        contract_price_here = bool(_CONTRACT_PRICE_RE.search(win))
+    for line_text, prev_line, win in contexts:
+        alpha_count = sum(1 for ch in line_text if ch.isalpha())
+        local_ctx = f"{prev_line}\n{line_text}" if alpha_count < 3 else line_text
+        if _AGG_TOTAL_RE.search(local_ctx) and not _PER_UNIT_RE.search(line_text):
+            has_clean_agg_ctx = True
+            continue
+
+        # Strip multi-column table header lines so "Цена за ед. | Сумма" never taints totals.
+        clean_win = "\n".join(
+            ln
+            for ln in win.splitlines()
+            if not (_PER_UNIT_RE.search(ln) and _TABLE_HEADER_COLS_RE.search(ln))
+        )
+        per_unit_here = bool(_PER_UNIT_RE.search(clean_win))
+        agg_here = bool(_AGG_TOTAL_RE.search(clean_win))
+        contract_price_here = bool(_CONTRACT_PRICE_RE.search(clean_win))
         if per_unit_here:
             has_per_unit_ctx = True
             # Even if the sentence starts with "Стоимость договора ... X ... за единицу",
@@ -387,19 +429,24 @@ def _extract_dates_from_text(text: str) -> list[date]:
         d = _safe_date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
         if d is not None:
             found.append(d)
+    for m in _ISO_DATE_RE.finditer(norm):
+        d = _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if d is not None:
+            found.append(d)
     return found
 
 
 def _extract_number_from_header(text: str) -> str | None:
-    m = _HEADER_NUM_RE.search(text)
-    if not m:
-        return None
-    raw = re.sub(r"\s*-\s*", "-", m.group(1).strip()).rstrip(".,;:")
-    # Strip trailing glued OCR preposition suffixes like "OT" / "OR" / "ОТ".
-    raw = re.sub(r"(?:OT|OR|ОТ)$", "", raw)
-    if len(raw) < 2 or not any(ch.isdigit() for ch in raw):
-        return None
-    return raw
+    for m in _HEADER_NUM_RE.finditer(text):
+        ctx = text[max(0, m.start() - 30) : min(len(text), m.end() + 25)]
+        if _STATUTORY_NUM_RE.search(ctx):
+            continue
+        raw = re.sub(r"\s*-\s*", "-", m.group(1).strip()).rstrip(".,;:")
+        # Strip trailing glued OCR preposition suffixes like "OT" / "OR" / "ОТ".
+        raw = re.sub(r"(?:OT|OR|ОТ)$", "", raw)
+        if len(raw) >= 2 and any(ch.isdigit() for ch in raw):
+            return raw
+    return None
 
 
 def _collect_anchored_header_text(page_text: str, max_chars: int = 450) -> str:
@@ -454,6 +501,22 @@ def _find_preamble_distractor_dates(parsed: ParsedDocument) -> set[date]:
         for dt in _extract_dates_from_text(snippet):
             distractors.add(dt)
     return distractors
+
+
+_NOISY_DOC_NUMBER_RE = re.compile(
+    r"^\s*\(контракт\)|\bоферты\s+от\b|\bприложени\w+\s*№",
+    re.I,
+)
+
+
+def _is_noisy_doc_number(val: str) -> bool:
+    return (
+        len(val) > 45
+        or len(val.split()) >= 4
+        or "«" in val
+        or "»" in val
+        or bool(_NOISY_DOC_NUMBER_RE.search(val))
+    )
 
 
 def _is_clean_number(val: str) -> bool:
@@ -578,6 +641,17 @@ def reconcile_header_date_and_number(
             updates["document_number"] = compact_num or None
             cur_num = compact_num or None
             notes.append("document_number_prefix_or_ws_normalized")
+
+    if cur_num is not None and _is_noisy_doc_number(cur_num):
+        if extracted.document_type == "contract" and p1_num and _is_clean_number(p1_num):
+            updates["document_number"] = p1_num
+            cur_num = p1_num
+            notes.append("document_number_noisy_replaced_with_p1")
+            methods["document_number"] = "ocr_regex"
+        else:
+            updates["document_number"] = None
+            cur_num = None
+            notes.append("document_number_noisy_clause_cleared")
 
     if cur_num is not None and annex_nums:
         clean_annex = [n for _, n in annex_nums if _is_clean_number(n)]

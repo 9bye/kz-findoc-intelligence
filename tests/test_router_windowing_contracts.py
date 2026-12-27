@@ -111,6 +111,44 @@ def test_classify_document_routes_invoices_contracts_and_acts() -> None:
     assert fallback.document_type == "invoice"
     assert fallback.confidence == "low"
 
+    # Kazakh contracts & supplementary agreements -> contract.
+    kz_contract = _make_parsed(
+        ["Қызмет көрсету туралы шарт\n№207 2025-04-03\nТөлем шоты көрсетілген."]
+    )
+    assert classify_document(kz_contract).document_type == "contract"
+
+    kz_supp = _make_parsed(
+        ["Көрсетілетін қызметтерді мемлекеттік сатып алу туралы шартқа № 23 қосымша келісім"]
+    )
+    assert classify_document(kz_supp).document_type == "contract"
+
+    # KZ Form R-1 with "Договор (контракт)" reference row above title -> act.
+    r1_act = _make_parsed(
+        [
+            "Приложение 50 к приказу № 562\nФорма Р-1\n"
+            + ("Заказчик ТОО Альфа адрес длинный текст " * 14)
+            + "\nДоговор (контракт) Договор оферты от 01.10.2018 г.\n"
+            "АКТ ВЫПОЛНЕННЫХ РАБОТ (ОКАЗАННЫХ УСЛУГ)"
+        ]
+    )
+    assert classify_document(r1_act).document_type == "act"
+
+    # XML-rendered EU e-invoice with "Contract: -" near top and standalone INVOICE at bottom.
+    eu_inv = _make_parsed(
+        [
+            "Document Number\nIssue Date 2026-01-15\nReferences\nContract: -\n"
+            + ("Seller address and lines " * 50)
+            + "\nINVOICE\n"
+        ]
+    )
+    assert classify_document(eu_inv).document_type == "invoice"
+
+    # OCR homoglyph: Latin "AKT" above "приема-передачи" with contract reference -> act.
+    akt_ocr = _make_parsed(
+        ["Заказчик: АО Аэропорт\nAKT\nприема-передачи\nсогласно договору № 1 от 11.07.2019"]
+    )
+    assert classify_document(akt_ocr).document_type == "act"
+
 
 def test_select_page_window_preserves_short_and_windows_long_contracts() -> None:
     short = _make_parsed(["Счет на оплату №1 на сумму 100 000 тенге"])

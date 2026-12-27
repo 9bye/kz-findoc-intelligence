@@ -460,3 +460,170 @@ def test_alembic_0001_0002_0003_round_trip_sqlite(tmp_path: Path, monkeypatch) -
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
+
+
+def test_evidence_boundaries_multilingual_dates_and_math_error_propagation() -> None:
+    from invoice_intelligence.evidence import build_invoice_evidence
+
+    parsed_bad = ParsedDocument(
+        filename="boundaries.pdf",
+        sha256="e" * 64,
+        page_count=1,
+        text="от 20 декабря 2012 года № 562. Колонки: 1 2 3 4 5 6 7 8 9. Итого 50 000 тг.",
+        is_scanned_likely=False,
+        pages=[
+            ParsedPage(
+                page_number=1,
+                text="от 20 декабря 2012 года № 562. Колонки: 1 2 3 4 5 6 7 8 9. Итого 50 000 тг.",
+                char_count=75,
+                is_scanned_likely=False,
+            )
+        ],
+    )
+    ext_bad = ContractActExtraction(
+        document_type="contract",
+        document_number="12",  # must NOT match "2012"
+        document_date=date(2012, 12, 20),
+        currency="KZT",  # MUST match "тг."
+        total_amount=Decimal("456"),  # must NOT match "1 2 3 4 5 6 7 8 9"
+        vat_mode="unknown",
+        supplier=ExtractedParty(name="ТОО Поставщик"),
+        buyer=ExtractedParty(name="ТОО Покупатель"),
+    )
+    ev_bad, _ = build_contract_evidence(
+        ext_bad, parsed_bad, InvoiceValidator().validate_contract_act(ext_bad)
+    )
+    assert "ungrounded" in ev_bad["total_amount"].review_reasons
+    assert "ungrounded" in ev_bad["document_number"].review_reasons
+    assert ev_bad["currency"].review_status == "auto_accepted"
+
+    # Prose document_number -> structural_artifact.
+    ext_prose = ext_bad.model_copy(update={"document_number": "оферты от 01.10.2018 г."})
+    ev_prose, _ = build_contract_evidence(
+        ext_prose, parsed_bad, InvoiceValidator().validate_contract_act(ext_prose)
+    )
+    assert "structural_artifact" in ev_prose["document_number"].review_reasons
+    assert ev_prose["document_number"].review_status != "auto_accepted"
+
+    # IBAN stuffed into invoice_number -> structural_artifact, never auto_accepted.
+    inv_iban = _sample_invoice("DE00000000000000000000").model_copy(
+        update={
+            "currency": "EUR",
+            "total_amount": Decimal("119.00"),
+            "subtotal": Decimal("100.00"),
+            "vat_mode": "other_tax",
+            "vat_amount": Decimal("19.00"),
+        }
+    )
+    parsed_iban = ParsedDocument(
+        filename="iban_num.pdf",
+        sha256="1" * 64,
+        page_count=1,
+        text="INVOICE DE00000000000000000000 Total 119.00 EUR",
+        is_scanned_likely=False,
+        pages=[
+            ParsedPage(
+                page_number=1,
+                text="INVOICE DE00000000000000000000 Total 119.00 EUR",
+                char_count=49,
+                is_scanned_likely=False,
+            )
+        ],
+    )
+    ev_iban, _ = build_invoice_evidence(
+        inv_iban, parsed_iban, InvoiceValidator().validate(inv_iban)
+    )
+    assert "structural_artifact" in ev_iban["invoice_number"].review_reasons
+    assert ev_iban["invoice_number"].review_status != "auto_accepted"
+
+    # Comma-grouped amount + English/slash dates.
+    parsed_en = ParsedDocument(
+        filename="en.pdf",
+        sha256="f" * 64,
+        page_count=1,
+        text="Invoice INV-1. Invoice Date Sep 15, 2026. Alt: 11/15/2019. Total 1,000.00 USD.",
+        is_scanned_likely=False,
+        pages=[
+            ParsedPage(
+                page_number=1,
+                text=(
+                    "Invoice INV-1. Invoice Date Sep 15, 2026. Alt: 11/15/2019. Total 1,000.00 USD."
+                ),
+                char_count=78,
+                is_scanned_likely=False,
+            )
+        ],
+    )
+    inv_en = _sample_invoice("INV-1").model_copy(
+        update={
+            "invoice_date": date(2026, 9, 15),
+            "currency": "USD",
+            "total_amount": Decimal("1000.00"),
+            "subtotal": Decimal("1000.00"),
+            "vat_mode": "exempt",
+            "vat_amount": Decimal("0.00"),
+        }
+    )
+    ev_en, _ = build_invoice_evidence(
+        inv_en, parsed_en, InvoiceValidator().validate(inv_en)
+    )
+    assert ev_en["invoice_date"].review_status == "auto_accepted"
+    assert ev_en["total_amount"].review_status == "needs_review"  # math error from 100000 line
+    assert "invoice_math_error" in ev_en["total_amount"].review_reasons
+
+    # Slash date grounding check.
+    inv_slash = inv_en.model_copy(
+        update={
+            "invoice_date": date(2019, 11, 15),
+            "subtotal": Decimal("1000.00"),
+            "line_items": [
+                LineItem(
+                    description="Svc",
+                    quantity=Decimal("1"),
+                    unit_price=Decimal("1000.00"),
+                    line_total=Decimal("1000.00"),
+                )
+            ],
+        }
+    )
+    ev_slash, _ = build_invoice_evidence(
+        inv_slash, parsed_en, InvoiceValidator().validate(inv_slash)
+    )
+    assert ev_slash["invoice_date"].review_status == "auto_accepted"
+    assert ev_slash["total_amount"].review_status == "auto_accepted"
+
+
+def test_ollama_payload_sets_num_predict_per_schema() -> None:
+    import json
+
+    captured: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        captured.append(body)
+        if len(captured) == 1:
+            content = _sample_invoice("INV-NP").model_dump_json()
+        else:
+            content = ContractActExtraction(
+                document_type="contract",
+                document_number="C-1",
+                document_date=date(2025, 1, 10),
+                currency="KZT",
+                total_amount=Decimal("1000.00"),
+                vat_mode="unknown",
+                supplier=ExtractedParty(name="S"),
+                buyer=ExtractedParty(name="B"),
+            ).model_dump_json()
+        return httpx.Response(
+            200,
+            json={"message": {"content": content}, "prompt_eval_count": 10, "eval_count": 10},
+        )
+
+    settings = Settings(_env_file=None, llm_provider="local")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        ext = LLMExtractor(settings=settings, http_client=client, max_attempts=1)
+        ext.extract("Invoice INV-NP")
+        ext.extract_contract_act("Contract C-1")
+
+    assert captured[0]["options"]["num_predict"] == 2048
+    assert captured[1]["options"]["num_predict"] == 1024
