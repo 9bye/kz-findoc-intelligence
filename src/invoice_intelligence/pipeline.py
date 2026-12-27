@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from pydantic import BaseModel, Field
 
 from invoice_intelligence.config import Settings
@@ -19,12 +20,17 @@ from invoice_intelligence.extractor import (
 )
 from invoice_intelligence.guardrails import GuardrailResult, scan_prompt_injection
 from invoice_intelligence.ocr import OcrEngine, RapidOcrEngine
-from invoice_intelligence.parser import ParsedDocument, parse_pdf
+from invoice_intelligence.parser import ParsedDocument, apply_ocr_to_parsed, parse_pdf
 from invoice_intelligence.pii import mask_pii
 from invoice_intelligence.reconciler import ReconciliationMeta, reconcile_contract_act
 from invoice_intelligence.router import DocumentType, classify_document
 from invoice_intelligence.validator import DiscrepancyReport, InvoiceValidator
-from invoice_intelligence.windowing import WindowedDocument, select_page_window
+from invoice_intelligence.windowing import (
+    DEFAULT_MAX_WINDOW_CHARS,
+    WindowedDocument,
+    max_window_chars_for_ctx,
+    select_page_window,
+)
 
 
 class PipelineResult(BaseModel):
@@ -43,6 +49,15 @@ class PipelineResult(BaseModel):
     evidence: dict[str, FieldEvidence] = Field(default_factory=dict)
     validation: DiscrepancyReport | None = None
     error: str | None = None
+
+
+def _unload_local_ollama_best_effort(settings: Settings) -> None:
+    """Ask local Ollama to release VRAM before GPU OCR on 4 GiB cards."""
+    url = f"{settings.ollama_base_url.rstrip('/')}/api/generate"
+    try:
+        httpx.post(url, json={"model": settings.ollama_model, "keep_alive": 0}, timeout=10.0)
+    except httpx.HTTPError:
+        pass
 
 
 class InvoicePipeline:
@@ -72,6 +87,9 @@ class InvoicePipeline:
                 dpi=settings.ocr_dpi,
                 lang=settings.ocr_lang,
                 roi_ocr_enabled=settings.roi_ocr_enabled,
+                device=settings.ocr_device,
+                gpu_device_id=settings.ocr_gpu_device_id,
+                release_gpu_after_doc=settings.ocr_release_gpu_after_doc,
             )
         else:
             self.ocr_engine = None
@@ -98,7 +116,14 @@ class InvoicePipeline:
             )
 
         route = classify_document(parsed)
-        windowed = select_page_window(parsed, document_type=route.document_type)
+        window_max_chars = (
+            max_window_chars_for_ctx(self.settings.ollama_num_ctx)
+            if self.settings.llm_provider == "local"
+            else DEFAULT_MAX_WINDOW_CHARS
+        )
+        windowed = select_page_window(
+            parsed, document_type=route.document_type, max_chars=window_max_chars
+        )
 
         if self.settings.guardrails_enabled:
             guardrail = scan_prompt_injection(windowed.text)
@@ -220,5 +245,14 @@ class InvoicePipeline:
         seen_hashes: set[str] | None = None,
     ) -> PipelineResult:
         """Parse and process a single PDF document end-to-end."""
-        parsed = parse_pdf(source, filename=filename, ocr_engine=self.ocr_engine)
+        parsed = parse_pdf(source, filename=filename, ocr_engine=None)
+        if self.ocr_engine is not None and parsed.scanned_page_numbers:
+            if (
+                self.settings.llm_provider == "local"
+                and self.settings.ocr_release_gpu_after_doc
+                and getattr(self.ocr_engine, "uses_gpu", False)
+            ):
+                _unload_local_ollama_best_effort(self.settings)
+            raw_bytes = source.read_bytes() if isinstance(source, Path) else source
+            parsed = apply_ocr_to_parsed(parsed, raw_bytes, self.ocr_engine)
         return self.process_parsed(parsed, seen_hashes=seen_hashes)

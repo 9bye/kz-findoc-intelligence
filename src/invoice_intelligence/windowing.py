@@ -10,8 +10,17 @@ from invoice_intelligence.router import DocumentType
 
 DEFAULT_MAX_WINDOW_CHARS = 10_500
 
-# Calibrated conservatively for noisy Cyrillic OCR (~0.49 tok/char observed on qwen2.5:3b).
+# Calibrated conservatively for noisy Cyrillic OCR (~0.49 tok/char on qwen2.5:3b;
+# up to ~0.60 tok/char observed on dense Kazakh Cyrillic with qwen3:4b).
 _TOKENS_PER_CHAR_UPPER_BOUND = 0.52
+_KAZAKH_CYRILLIC_TOKENS_PER_CHAR = 0.62
+_PROMPT_AND_OUTPUT_OVERHEAD_TOKENS = 1_950
+
+
+def max_window_chars_for_ctx(num_ctx: int) -> int:
+    """Compute conservative max document chars that fit safely inside ``num_ctx``."""
+    doc_token_budget = max(800, num_ctx - _PROMPT_AND_OUTPUT_OVERHEAD_TOKENS)
+    return int(doc_token_budget / _KAZAKH_CYRILLIC_TOKENS_PER_CHAR)
 
 _SPEC_RE = re.compile(r"спецификац|техникалық\s+ерекшелік|ерекшелік", re.I)
 _MONEY_MARKER_RE = re.compile(

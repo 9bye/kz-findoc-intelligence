@@ -16,7 +16,12 @@ from invoice_intelligence.pii import unmask_pii
 from invoice_intelligence.schemas import ContractActExtraction, Invoice
 
 logger = logging.getLogger("invoice_intelligence.extractor")
-_MAX_OLLAMA_INPUT_CHARS = 12_500
+
+
+def max_ollama_input_chars(num_ctx: int) -> int:
+    """Hard input-char safety cap aligned with ``num_ctx`` to prevent HTTP 400."""
+    doc_token_budget = max(1_000, num_ctx - 1_400)
+    return int(doc_token_budget / 0.60)
 
 SYSTEM_PROMPT = (
     "You are a precise financial document extraction engine for Kazakhstan (1C / ЭСФ / Р-1) "
@@ -289,19 +294,22 @@ class LLMExtractor:
         num_predict: int = 2048,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.ollama_base_url.rstrip('/')}/api/chat"
-        if len(text) > _MAX_OLLAMA_INPUT_CHARS:
+        num_ctx = self.settings.ollama_num_ctx
+        max_chars = max_ollama_input_chars(num_ctx)
+        if len(text) > max_chars:
             logger.warning(
-                "Capping oversized Ollama input from %d to %d chars to prevent context shift",
+                "Capping oversized Ollama input from %d to %d chars to fit num_ctx=%d",
                 len(text),
-                _MAX_OLLAMA_INPUT_CHARS,
+                max_chars,
+                num_ctx,
             )
-            text = text[:_MAX_OLLAMA_INPUT_CHARS]
+            text = text[:max_chars]
         system_prompt = base_prompt + (_PII_RULE if allow_pii_placeholders else "")
         payload = {
             "model": self.settings.ollama_model,
             "stream": False,
             "format": schema,
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": num_predict},
+            "options": {"temperature": 0, "num_ctx": num_ctx, "num_predict": num_predict},
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": f"Extract structured JSON from:\n\n{text}"},
