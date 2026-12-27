@@ -2,7 +2,7 @@
 
 Financial document processing pipeline targeting **Kazakhstan FinTech** compliance (BIN/IIN mod-11 check digits, KZ IBAN ISO 13616 mod-97, 12% VAT arithmetic, PII masking, adversarial prompt-injection guardrails, dual-provider LLM extraction, and automated field-level evals).
 
-> **Project status:** Phases 0–5.1 & v0.8.0 are implemented, tested, and tagged on `main` (`v0.2.0-phase1-core` → `v0.8.0-qwen3-gpu-ocr`): core KZ FinTech validation, dual-provider LLM extraction, async `FastAPI` + `PostgreSQL 16` + `Alembic` + `Docker Compose`, deterministic document router, dynamic `num_ctx`-coupled page windowing, anti-overfit prompt cleanup, structured OCR (90°/270° auto-rotation + 2-column reading order), targeted Page-1 ROI Re-OCR, generalized hybrid reconciler, PII-safe field evidence & hard-gate `review_status`, versioned DB/API (`Alembic 0003`, deferred OCR after SHA-256, `?force_reprocess=true`), Blind `Sample 3` lockbox evaluation, Phase 5.1 universal generalization fixes (`v0.7.1-phase5.1`), 5-model local LLM benchmark on 4 GiB VRAM, switch to default local `qwen3:4b-instruct-2507-q4_K_M` (`Apache 2.0`, `num_ctx=6144`, `100% GPU`), and DirectML/CUDA subprocess-isolated GPU OCR (`0 MiB` VRAM leak).
+> **Project status:** Phases 0–6 are implemented, tested, and tagged on `main` (`v0.2.0-phase1-core` → `v0.9.0-phase6-hitl-ui`): core KZ FinTech validation, dual-provider LLM extraction, async `FastAPI` + `PostgreSQL 16` + `Alembic 0004` + `Docker Compose`, deterministic document router, dynamic `num_ctx`-coupled page windowing, anti-overfit prompt cleanup, structured OCR (90°/270° auto-rotation + 2-column reading order), targeted Page-1 ROI Re-OCR, generalized hybrid reconciler, PII-safe field evidence & hard-gate `review_status`, versioned DB/API (deferred OCR after SHA-256, `?force_reprocess=true`), Blind `Sample 3` lockbox evaluation, Phase 5.1 universal generalization fixes (`v0.7.1-phase5.1`), 5-model local LLM benchmark on 4 GiB VRAM, default local `qwen3:4b-instruct-2507-q4_K_M` (`Apache 2.0`, `num_ctx=6144`, `100% GPU`), DirectML/CUDA subprocess-isolated GPU OCR (`0 MiB` VRAM leak), HITL review audit trail (`PATCH /documents/{id}/review`, `GET /metrics/summary`), and optional Streamlit HITL Review UI & Quality Dashboard.
 
 > **Project report (RU):** [PDF, 16 pages](docs/PROJECT_REPORT_RU.pdf) · [Markdown](docs/PROJECT_REPORT_RU.md) · [build & publishing guide](docs/README.md). A presentation-style technical overview of the repository snapshot `b8e8d44`: architecture, compliance and security, 50-PDF Golden Set and 14-PDF OOD results, limitations, roadmap, and reproducibility notes. All numbers are taken from `reports/`, tests, and CI; illustrations are generated programmatically.
 
@@ -45,8 +45,9 @@ PDF (invoice / contract / act / scan)
 | `evals.py` | Field-level accuracy, guardrail accuracy, validation match, p50/p95 latency, and Markdown reporting |
 | `eval_ood.py` | Out-of-Distribution (OOD) evaluator for real-world KZ (1C / R-1 / scans) & international PDFs |
 | `eval_suite.py` | Rigorous suite metrics: document exact match incl. nulls, null specificity, hallucination rate, CER/NED, coverage & FAR on `auto_accepted`, regression tracking, Wilson 95% CI, p50/p95 latencies |
-| `db/` | Async SQLAlchemy 2.0 ORM (`documents`, `line_items`, `validations`, `extraction_runs` with `run_version`/`is_current`, Alembic `0003`), atomic `DocumentRepository` |
-| `api/` | Async FastAPI service (`v0.7.0`) with deferred OCR after SHA-256 check, `?force_reprocess=true`, `document_type`/`review_status`/`evidence` responses, and `GET /documents/{id}/report` |
+| `db/` | Async SQLAlchemy 2.0 ORM (`documents`, `line_items`, `validations`, `extraction_runs` with `run_version`/`is_current`, Alembic `0004` adding HITL review audit trail & immutable `extraction_runs` history), atomic `DocumentRepository` |
+| `api/` | Async FastAPI service (`v0.9.0`) with deferred OCR after SHA-256 check, `?force_reprocess=true`, `PATCH /documents/{id}/review`, `GET /metrics/summary`, `?review_status=` / `?document_type=` filters, `document_type`/`review_status`/`evidence` responses, and `GET /documents/{id}/report` |
+| `ui/` | Optional Streamlit HITL review UI & quality dashboard (`client.py`, `visualizer.py` with in-memory PDF `bbox` highlights, `app.py`) |
 | `scripts/benchmark_models.py` | 5-model local LLM benchmark harness producing [docs/model_benchmark.md](docs/model_benchmark.md) & [docs/model_benchmark_summary.csv](docs/model_benchmark_summary.csv) |
 
 ## Quickstart
@@ -57,6 +58,8 @@ uv sync --dev
 uv sync --dev --extra ocr       # CPU ONNX (used for Linux CI)
 uv sync --dev --extra ocr-dml   # Windows GPU via DirectML (25 MB, no CUDA Toolkit needed)
 uv sync --dev --extra ocr-cuda  # Linux/NVIDIA GPU via CUDA
+# Optional Streamlit HITL Review UI (composable with any OCR extra above):
+uv sync --dev --extra ui
 uv run ruff check .
 uv run pytest --cov=invoice_intelligence --cov-report=term-missing
 ```
@@ -246,7 +249,7 @@ Benchmarked back-to-back on two real scans (`s3_a08`, 8-page KZ scan → `s3_d01
 - **Why subprocess isolation was required:** on Windows WDDM/D3D12, `onnxruntime-directml` retains allocator pools for the lifetime of the process (`gc.collect()` freed `0 MiB`). Running GPU OCR inside a short-lived worker subprocess (`python -m invoice_intelligence.ocr`, ephemeral temp dir wiped on exit with no persistent PII) + scan-only best-effort Ollama unload returns VRAM to `94 MiB` after every scan.
 - **Upstream fix & fidelity:** includes a targeted workaround for `RapidOCR 3.10.1` passing `OmegaConf DictConfig` instead of `dict` to DirectML; OCR output matched CPU verbatim (`s3_a08`: `12,632` chars, `avg_conf=0.9554`; `s3_d01`: `1,591` chars, `avg_conf=0.9479`).
 
-## API Service & Docker Compose (Phase 3–5)
+## API Service & Docker Compose (Phase 3–6)
 
 ### Endpoints
 
@@ -254,9 +257,11 @@ Benchmarked back-to-back on two real scans (`s3_a08`, 8-page KZ scan → `s3_d01
 | --- | --- | --- |
 | `GET` | `/health` | Service liveness and active LLM provider/model |
 | `POST` | `/documents` | Upload PDF (`multipart/form-data`). Runs fast `pypdf`-only parse + atomic `ON CONFLICT` SHA-256 idempotency **before** OCR (`200` with `0` OCR calls on replay). Defers OCR to background when `sync=false` (`202`, default) or runs inline with `?sync=true` (`201`). Supports `?retry=true` (`failed`/`scanned_needs_ocr`) and `?force_reprocess=true` (creates a new `extraction_runs.run_version` and flips `is_current`) |
-| `GET` | `/documents` | Paginated document list with optional `?status=` filter |
-| `GET` | `/documents/{id}` | Full record: `document_type`, `review_status`, guardrail status, PII counts, `extracted` JSON (plus legacy `invoice` alias), PII-safe `evidence`, validation summary, and OCR + LLM run telemetry |
+| `GET` | `/documents` | Paginated document list with optional `?status=`, `?review_status=`, and `?document_type=` filters |
+| `GET` | `/documents/{id}` | Full record: `document_type`, `review_status`, guardrail status, PII counts, `extracted` JSON (plus legacy `invoice` alias), PII-safe `evidence`, HITL audit fields, validation summary, and OCR + LLM run telemetry |
+| `PATCH` | `/documents/{id}/review` | Submit human-in-the-loop review (`approved` \| `edited` \| `rejected`) with whitelisted field overrides (original `extraction_runs` remain immutable; `409` while `pending`/`processing`) |
 | `GET` | `/documents/{id}/report` | Structured + human-readable `DiscrepancyReport` (`409` if validation is unavailable yet) |
+| `GET` | `/metrics/summary` | Live operational & quality aggregates (counts by status/type/review/human decision, `auto_accept_rate`, `validation_pass_rate`, avg LLM/OCR latency, estimated cost) |
 
 ### Run Locally with Migrations
 
@@ -264,6 +269,13 @@ Benchmarked back-to-back on two real scans (`s3_a08`, 8-page KZ scan → `s3_d01
 cp .env.example .env
 uv run alembic upgrade head
 uv run uvicorn invoice_intelligence.api.main:app --reload
+```
+
+### Run Streamlit HITL Review UI
+
+```bash
+uv sync --dev --extra ui
+uv run streamlit run src/invoice_intelligence/ui/app.py
 ```
 
 ### Run with Docker Compose
@@ -286,4 +298,5 @@ docker compose --profile local-ollama up --build
 - **Phase 4 (Done, `v0.5.0-phase4-router-windowing` & `v0.6.0-phase4-ocr-fallback`):** Deterministic document router (`invoice` / `contract` / `act`), nullable `ContractActExtraction` decoupled from business validation, page windowing with token-budget guard (`ptok=4098`: `3 → 0`), optional local CPU `RapidOCR PP-OCRv5 cyrillic` fallback (`total_amount`: `19/19` on 20 real scanned contracts/acts, `kz_07`: `7/7`).
 - **Phase 5 (Done, `v0.7.0-phase5-lean`):** Anti-overfit prompt/windowing leak cleanup, structured OCR (`OcrBlock`, 90°/270° auto-rotation, 2-column reading order), targeted Page-1 ROI Re-OCR (`ROI_OCR_ENABLED`), generalized hybrid reconciler (`no_invented_total_02`: `false → true`, `DEM`: `6/20 → 8/20`, `0` regressions on Sample 2 dev set), PII-safe field evidence & hard-gate `review_status`, and versioned DB/API (`Alembic 0003`, deferred OCR after SHA-256, `?force_reprocess=true`).
 - **Phase 5.1 & v0.8.0 (Done, `v0.7.1-phase5.1` & `v0.8.0-qwen3-gpu-ocr`):** Blind `Sample 3` lockbox evaluation (`v0.6.0` vs `v0.7.0`), universal router/reconciler/guardrail/evidence fixes, 5-model local LLM benchmark, switch to Apache 2.0 `qwen3:4b-instruct-2507-q4_K_M @ num_ctx=6144` with dynamic windowing, and subprocess-isolated DirectML/CUDA GPU OCR (`2.25×` faster scans, `0 MiB` VRAM leak).
-- **Phase 6 (Planned):** `Streamlit` human-in-the-loop review UI (PDF page preview with `bbox` evidence highlights, reviewer approve/reject/override workflow & quality dashboard), optional `pgvector` Contract Q&A (`GET /documents/{id}/qa`), refreshed Russian project report PDF, and a fresh blind `Sample 4` holdout.
+- **Phase 6 (Done, `v0.9.0-phase6-hitl-ui`):** Alembic `0004` HITL audit columns, `PATCH /documents/{id}/review` (immutable run history), `GET /metrics/summary`, `GET /documents` review/type filters, and modular Streamlit HITL Review UI + in-memory PDF `bbox` evidence viewer & Quality Dashboard.
+- **Next / Backlog (Planned):** Optional `pgvector` Contract Q&A (`GET /documents/{id}/qa`), refreshed Russian project report PDF (`docs/PROJECT_REPORT_RU.pdf`), fresh blind `Sample 4` holdout evaluation, and minor UI polish.

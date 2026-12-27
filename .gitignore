@@ -21,3 +21,9 @@ data/golden_set/
 data/real_samples/
 data/holdout_*/
 reports/
+
+# Local SQLite demo databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
