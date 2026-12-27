@@ -23,11 +23,13 @@ from invoice_intelligence.api.schemas import (
     DocumentDetailResponse,
     DocumentListResponse,
     DocumentReportResponse,
+    DocumentReviewRequest,
     DocumentSummaryResponse,
     DocumentUploadResponse,
     ExtractionRunResponse,
     GuardrailSummaryResponse,
     HealthResponse,
+    MetricsSummaryResponse,
     ValidationSummaryResponse,
 )
 from invoice_intelligence.config import Settings
@@ -58,6 +60,9 @@ def _to_summary(record: DocumentRecord) -> DocumentSummaryResponse:
         status=record.status,
         document_type=record.document_type,
         review_status=record.review_status,
+        human_review_decision=record.human_review_decision,
+        reviewed_by=record.reviewed_by,
+        reviewed_at=record.reviewed_at,
         invoice_number=record.invoice_number,
         invoice_date=record.invoice_date,
         currency=record.currency,
@@ -88,6 +93,11 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
         status=record.status,
         document_type=record.document_type,
         review_status=record.review_status,
+        human_review_decision=record.human_review_decision,
+        reviewed_by=record.reviewed_by,
+        reviewed_at=record.reviewed_at,
+        review_notes=record.review_notes,
+        human_overrides=record.human_overrides_json,
         page_count=record.page_count,
         is_scanned_likely=record.is_scanned_likely,
         scanned_page_numbers=list(record.scanned_pages_json or []),
@@ -244,7 +254,7 @@ def create_app(
 
     app = FastAPI(
         title="Automated Invoice & Contract Intelligence Engine",
-        version="0.7.0",
+        version="0.9.0",
         description=(
             "Async PDF invoice processing API for Kazakhstan FinTech: "
             "pypdf parsing, prompt-injection guardrails, PII masking, "
@@ -391,6 +401,8 @@ def create_app(
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
         offset: Annotated[int, Query(ge=0)] = 0,
         doc_status: Annotated[str | None, Query(alias="status")] = None,
+        review_status: Annotated[str | None, Query()] = None,
+        document_type: Annotated[str | None, Query()] = None,
     ) -> DocumentListResponse:
         repo: DocumentRepository = request.app.state.repository
         session_factory = request.app.state.session_factory
@@ -400,6 +412,8 @@ def create_app(
                 limit=limit,
                 offset=offset,
                 status=doc_status,
+                review_status=review_status,
+                document_type=document_type,
             )
         return DocumentListResponse(total=total, items=[_to_summary(row) for row in rows])
 
@@ -419,6 +433,64 @@ def create_app(
                 detail=f"Document '{document_id}' not found.",
             )
         return _to_detail(record)
+
+    @app.patch(
+        "/documents/{document_id}/review",
+        response_model=DocumentDetailResponse,
+        tags=["documents"],
+    )
+    async def review_document(
+        request: Request,
+        document_id: str,
+        payload: DocumentReviewRequest,
+    ) -> DocumentDetailResponse:
+        repo: DocumentRepository = request.app.state.repository
+        session_factory = request.app.state.session_factory
+        async with session_factory() as session:
+            existing = await repo.get_by_id(session, document_id)
+            if existing is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Document '{document_id}' not found.",
+                )
+            if existing.status in ("pending", "processing"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Cannot review document while status is '{existing.status}'.",
+                )
+            overrides_dict = (
+                payload.overrides.model_dump(exclude_unset=True)
+                if payload.overrides is not None
+                else None
+            )
+            updated = await repo.record_human_review(
+                session,
+                document_id,
+                decision=payload.decision,
+                reviewer=payload.reviewer,
+                notes=payload.notes,
+                overrides=overrides_dict,
+            )
+        if updated is None:  # pragma: no cover - defensive guard
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Document '{document_id}' not found.",
+            )
+        logger.info(
+            "Human review saved document_id=%s decision=%s override_keys=%s",
+            document_id,
+            payload.decision,
+            sorted(overrides_dict.keys()) if overrides_dict else [],
+        )
+        return _to_detail(updated)
+
+    @app.get("/metrics/summary", response_model=MetricsSummaryResponse, tags=["metrics"])
+    async def metrics_summary(request: Request) -> MetricsSummaryResponse:
+        repo: DocumentRepository = request.app.state.repository
+        session_factory = request.app.state.session_factory
+        async with session_factory() as session:
+            summary = await repo.get_metrics_summary(session)
+        return MetricsSummaryResponse(**summary)
 
     @app.get(
         "/documents/{document_id}/report",

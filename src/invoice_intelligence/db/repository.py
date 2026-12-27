@@ -1,6 +1,8 @@
 """Repository for atomic persistence of documents, items, validations, and LLM runs."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import delete, func, select, update
@@ -69,11 +71,17 @@ class DocumentRepository:
         limit: int = 50,
         offset: int = 0,
         status: str | None = None,
+        review_status: str | None = None,
+        document_type: str | None = None,
     ) -> tuple[list[DocumentRecord], int]:
-        """List documents ordered by newest first with optional status filtering."""
+        """List documents ordered by newest first with optional status/review/type filters."""
         base_filter = []
         if status:
             base_filter.append(DocumentRecord.status == status)
+        if review_status:
+            base_filter.append(DocumentRecord.review_status == review_status)
+        if document_type:
+            base_filter.append(DocumentRecord.document_type == document_type)
 
         count_stmt = select(func.count(DocumentRecord.id)).where(*base_filter)
         total = int((await session.execute(count_stmt)).scalar_one())
@@ -248,6 +256,11 @@ class DocumentRepository:
             record.status = result.status
             record.document_type = result.document_type
             record.review_status = result.review_status
+            record.human_review_decision = None
+            record.reviewed_by = None
+            record.reviewed_at = None
+            record.review_notes = None
+            record.human_overrides_json = None
             record.page_count = result.parsed.page_count
             record.is_scanned_likely = result.parsed.is_scanned_likely
             record.scanned_pages_json = list(result.parsed.scanned_page_numbers)
@@ -332,7 +345,7 @@ class DocumentRepository:
                         estimated_cost_usd=result.extraction.estimated_cost_usd,
                         attempts=result.extraction.attempts,
                         run_version=next_version,
-                        pipeline_version="0.7.0",
+                        pipeline_version="0.8.1",
                         is_current=True,
                         extracted_json=inv_dump,
                         evidence_json=evidence_dump,
@@ -376,7 +389,7 @@ class DocumentRepository:
                         estimated_cost_usd=result.contract_extraction.estimated_cost_usd,
                         attempts=result.contract_extraction.attempts,
                         run_version=next_version,
-                        pipeline_version="0.7.0",
+                        pipeline_version="0.8.1",
                         is_current=True,
                         extracted_json=ext_dump,
                         evidence_json=evidence_dump,
@@ -412,3 +425,152 @@ class DocumentRepository:
         if loaded is None:  # pragma: no cover - defensive guard after commit
             raise RuntimeError(f"Document {doc_id} disappeared after save")
         return loaded
+
+    async def record_human_review(
+        self,
+        session: AsyncSession,
+        doc_id: str,
+        *,
+        decision: str,
+        reviewer: str,
+        notes: str | None = None,
+        overrides: dict[str, Any] | None = None,
+    ) -> DocumentRecord | None:
+        """Persist a human-in-the-loop review decision and optional whitelisted overrides."""
+        allowed_override_fields = frozenset(
+            {
+                "invoice_number",
+                "invoice_date",
+                "currency",
+                "total_amount",
+                "supplier_name",
+                "supplier_bin_iin",
+                "buyer_name",
+                "buyer_bin_iin",
+                "vat_mode",
+                "vat_amount",
+            }
+        )
+
+        stmt = select(DocumentRecord).where(DocumentRecord.id == doc_id)
+        record = (await session.execute(stmt)).scalar_one_or_none()
+        if record is None:
+            return None
+
+        clean_reviewer = reviewer.replace("\r", "").replace("\n", "").strip()[:128]
+        clean_notes = (
+            notes.replace("\r", "").strip()[:2000] if notes is not None else None
+        ) or None
+        now = _utcnow()
+
+        record.human_review_decision = decision
+        record.review_status = "rejected" if decision == "rejected" else "approved"
+        record.reviewed_by = clean_reviewer
+        record.reviewed_at = now
+        record.review_notes = clean_notes
+        record.updated_at = now
+
+        if decision == "edited" and overrides:
+            serialized: dict[str, Any] = {}
+            for key, value in overrides.items():
+                if key not in allowed_override_fields:
+                    continue
+                setattr(record, key, value)
+                if isinstance(value, Decimal):
+                    serialized[key] = str(value)
+                elif isinstance(value, (date, datetime)):
+                    serialized[key] = value.isoformat()
+                else:
+                    serialized[key] = value
+            record.human_overrides_json = serialized
+
+        await session.commit()
+        return await self.get_by_id(session, doc_id)
+
+    async def get_metrics_summary(self, session: AsyncSession) -> dict[str, Any]:
+        """Compute portable operational and quality metrics across all stored documents."""
+        stmt = select(DocumentRecord).options(
+            selectinload(DocumentRecord.validation),
+            selectinload(DocumentRecord.extraction_runs),
+        )
+        records = list((await session.execute(stmt)).scalars().all())
+
+        by_status: dict[str, int] = {}
+        by_document_type: dict[str, int] = {}
+        by_review_status: dict[str, int] = {}
+        by_human_decision: dict[str, int] = {}
+
+        processed_count = 0
+        auto_accepted_count = 0
+        validated_count = 0
+        valid_count = 0
+        ocr_applied_count = 0
+        human_reviewed_count = 0
+
+        llm_latencies: list[float] = []
+        ocr_latencies: list[float] = []
+        total_cost = 0.0
+
+        for rec in records:
+            by_status[rec.status] = by_status.get(rec.status, 0) + 1
+            if rec.document_type:
+                by_document_type[rec.document_type] = (
+                    by_document_type.get(rec.document_type, 0) + 1
+                )
+            if rec.review_status:
+                by_review_status[rec.review_status] = (
+                    by_review_status.get(rec.review_status, 0) + 1
+                )
+            if rec.human_review_decision:
+                by_human_decision[rec.human_review_decision] = (
+                    by_human_decision.get(rec.human_review_decision, 0) + 1
+                )
+                human_reviewed_count += 1
+
+            if rec.status == "processed":
+                processed_count += 1
+            if rec.review_status == "auto_accepted":
+                auto_accepted_count += 1
+            if rec.ocr_applied:
+                ocr_applied_count += 1
+
+            if rec.validation is not None:
+                validated_count += 1
+                if rec.validation.is_valid:
+                    valid_count += 1
+
+            for run in rec.extraction_runs:
+                total_cost += float(run.estimated_cost_usd or 0.0)
+                if run.is_current:
+                    llm_latencies.append(float(run.latency_ms))
+                    if run.ocr_latency_ms is not None:
+                        ocr_latencies.append(float(run.ocr_latency_ms))
+
+        auto_accept_rate = (
+            round(auto_accepted_count / processed_count, 4) if processed_count > 0 else 0.0
+        )
+        validation_pass_rate = (
+            round(valid_count / validated_count, 4) if validated_count > 0 else None
+        )
+        avg_llm_latency_ms = (
+            round(sum(llm_latencies) / len(llm_latencies), 2) if llm_latencies else None
+        )
+        avg_ocr_latency_ms = (
+            round(sum(ocr_latencies) / len(ocr_latencies), 2) if ocr_latencies else None
+        )
+
+        return {
+            "total_documents": len(records),
+            "by_status": by_status,
+            "by_document_type": by_document_type,
+            "by_review_status": by_review_status,
+            "by_human_decision": by_human_decision,
+            "human_reviewed_count": human_reviewed_count,
+            "processed_count": processed_count,
+            "auto_accept_rate": auto_accept_rate,
+            "validation_pass_rate": validation_pass_rate,
+            "avg_llm_latency_ms": avg_llm_latency_ms,
+            "avg_ocr_latency_ms": avg_ocr_latency_ms,
+            "total_estimated_cost_usd": round(total_cost, 6),
+            "ocr_applied_count": ocr_applied_count,
+        }
