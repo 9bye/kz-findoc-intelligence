@@ -110,7 +110,7 @@ class InvoicePipeline:
                 sanitized_text=windowed.text,
             )
 
-        if self.block_on_injection and not guardrail.is_safe:
+        if self.block_on_injection and guardrail.risk_level == "high":
             return PipelineResult(
                 status="quarantined",
                 review_status="missing",

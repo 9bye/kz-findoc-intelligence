@@ -30,7 +30,7 @@ SYSTEM_PROMPT = (
     "- Map document labels explicitly (never leave present fields null):\n"
     "  * 'Счет на оплату №...' / 'Счет-фактура №...' / 'Төлем шоты №...' / 'Invoice No' "
     "(or equivalent foreign invoice-number label) -> invoice_number "
-    "(NEVER use a contract reference or order ID)\n"
+    "(NEVER use a contract reference or order ID or IBAN/bank account)\n"
     "  * 'Дата выписки' / 'от <date>' / 'Invoice Date' (or equivalent) -> invoice_date\n"
     "  * 'Дата поставки' -> delivery_date (null if absent)\n"
     "  * 'Срок оплаты' / 'Due Date' (or equivalent) -> due_date (null if absent)\n"
@@ -73,6 +73,9 @@ CONTRACT_ACT_SYSTEM_PROMPT = (
     "- document_number: ONLY the identifier (<ID>), "
     "stripping prefixes like 'Договор', 'Договор поставки', 'Келісімшарт', '№', '#'. "
     "If an act or contract has no number, return null.\n"
+    "- For acts (Акт выполненных работ / Форма Р-1 / Акт приема-передачи), extract "
+    "the ACT's own 'Номер документа' and 'Дата составления', NOT the referenced "
+    "'Договор (контракт)' number or date.\n"
     "- Cross-check BOTH the main document header AND any attachment/specification reference "
     "headers referencing the contract number and signing date.\n"
     "- document_date: ISO format YYYY-MM-DD (convert 'DD.MM.YYYY' or '«DD» <month> YYYY'). "
@@ -283,6 +286,7 @@ class LLMExtractor:
         schema: dict[str, Any],
         allow_pii_placeholders: bool = False,
         base_prompt: str = SYSTEM_PROMPT,
+        num_predict: int = 2048,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.ollama_base_url.rstrip('/')}/api/chat"
         if len(text) > _MAX_OLLAMA_INPUT_CHARS:
@@ -297,7 +301,7 @@ class LLMExtractor:
             "model": self.settings.ollama_model,
             "stream": False,
             "format": schema,
-            "options": {"temperature": 0, "num_ctx": 8192},
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": num_predict},
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": f"Extract structured JSON from:\n\n{text}"},
@@ -349,6 +353,7 @@ class LLMExtractor:
         schema: dict[str, Any],
         base_prompt: str,
         redactions: dict[str, str] | None = None,
+        num_predict: int = 2048,
     ) -> tuple[Any, Literal["local", "openai"], str, float, int, int, float, int]:
         provider = self.settings.llm_provider
         if provider == "openai" and not self.settings.openai_api_key.strip():
@@ -378,6 +383,7 @@ class LLMExtractor:
                         schema,
                         allow_pii_placeholders=allow_pii,
                         base_prompt=base_prompt,
+                        num_predict=num_predict,
                     )
                 else:
                     raw_content, p_tokens, c_tokens = self._call_openai(
@@ -438,6 +444,7 @@ class LLMExtractor:
             schema=schema,
             base_prompt=SYSTEM_PROMPT,
             redactions=redactions,
+            num_predict=2048,
         )
         return ExtractionResult(
             invoice=invoice,
@@ -472,6 +479,7 @@ class LLMExtractor:
             schema=schema,
             base_prompt=CONTRACT_ACT_SYSTEM_PROMPT,
             redactions=redactions,
+            num_predict=1024,
         )
         return ContractExtractionResult(
             extracted=extracted,

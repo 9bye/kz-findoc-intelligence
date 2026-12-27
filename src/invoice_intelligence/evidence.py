@@ -47,7 +47,7 @@ _MONTH_RU_KZ: dict[int, tuple[str, ...]] = {
     12: ("декабр", "желтоқсан", "dec"),
 }
 _CURRENCY_PATTERNS: dict[str, str] = {
-    "KZT": r"тенге|теңге|\bkzt\b|₸",
+    "KZT": r"тенге|теңге|\bkzt\b|\bтг\.?|₸",
     "RUB": r"руб(?:\.|лей|ля)?|\brub\b|₽",
     "USD": r"\busd\b|\$|доллар",
     "EUR": r"\beur\b|€|евро",
@@ -55,7 +55,13 @@ _CURRENCY_PATTERNS: dict[str, str] = {
     "INR": r"\binr\b|\brs\.?\b|₹",
     "CNY": r"\bcny\b|¥",
 }
-_NUMBER_ARTIFACT_RE = re.compile(r"\d\.\d+-\d|[{}\[\]|]")
+_NUMBER_ARTIFACT_RE = re.compile(r"\d\.\d+-\d|[{}\[\]|«»()]")
+_NUMBER_DATE_CLAUSE_RE = re.compile(r"\bот\s+\d{1,2}[.\-/]\d{1,2}[.\-/]\d{2,4}", re.I)
+_IBAN_ANY_RE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$")
+_ALNUM_KZ = r"A-Za-z0-9А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ"
+_MATH_ERROR_CODES = frozenset(
+    {"LINE_ITEM_MATH", "SUBTOTAL_MISMATCH", "TOTAL_MISMATCH", "VAT_MISMATCH"}
+)
 
 
 class FieldEvidence(BaseModel):
@@ -105,12 +111,22 @@ def _build_field_pattern(field_name: str, value: Any) -> re.Pattern[str] | None:
     if field_name in ("total_amount", "unit_price", "vat_amount", "subtotal"):
         try:
             d = Decimal(str(value))
-            int_str = str(int(d))
+            is_int_val = d == int(d)
+            int_str = str(abs(int(d)))
         except Exception:
             return None
-        # Allow optional spaces between digits (e.g. "16 664 591,25" matches "16664591.25").
-        spaced = r"[\s\u00a0]?".join(re.escape(ch) for ch in int_str)
-        return re.compile(spaced)
+        # Group into standard 3-digit thousands chunks so "456" never matches "4 5 6".
+        groups: list[str] = []
+        while len(int_str) > 3:
+            groups.append(int_str[-3:])
+            int_str = int_str[:-3]
+        groups.append(int_str)
+        grouped = r"[\s\u00a0,]?".join(reversed(groups))
+        if is_int_val:
+            return re.compile(rf"(?<!\d){grouped}(?!\d)")
+        frac = f"{abs(d):.2f}".split(".")[1]
+        frac_pat = f"{frac[0]}0?" if frac.endswith("0") else frac
+        return re.compile(rf"(?<!\d){grouped}[.,]{frac_pat}(?!\d)")
     if field_name == "currency":
         pat = _CURRENCY_PATTERNS.get(str(value).upper())
         return re.compile(pat, re.I) if pat else re.compile(re.escape(str(value)), re.I)
@@ -123,20 +139,28 @@ def _build_field_pattern(field_name: str, value: Any) -> re.Pattern[str] | None:
         month_alts = "|".join(_MONTH_RU_KZ.get(mo, ()))
         parts = [
             rf"(?<!\d)0?{dy}\.0?{mo}\.{yr}(?!\d)",
+            rf"(?<!\d)0?{mo}[/\-]0?{dy}[/\-]{yr}(?!\d)",
+            rf"(?<!\d)0?{dy}[/\-]0?{mo}[/\-]{yr}(?!\d)",
             rf"[«\"']\s*0?{dy}\s*[»\"']\s*{mo:02d}\s*[.\-/]?\s*{yr}",
             rf"\b{yr}-{mo:02d}-{dy:02d}\b",
         ]
         if month_alts:
             parts.append(rf"0?{dy}\s*[»\"']?\s*(?:{month_alts})\w*\s*{yr}")
+            parts.append(rf"\b(?:{month_alts})\w*\.?\s+0?{dy},?\s+{yr}\b")
         return re.compile("|".join(parts), re.I)
     if field_name in ("document_number", "invoice_number"):
         s = str(value).strip()
         if not s:
             return None
-        # Match tolerating optional whitespace around dashes/slashes.
-        tokens = [re.escape(ch) for ch in s if not ch.isspace()]
-        pat = r"\s*".join(tokens)
-        return re.compile(pat, re.I)
+        # Allow optional spaces only around dashes/slashes (not between digits).
+        compact = re.sub(r"\s+", "", s)
+        parts = re.split(r"([\-/])", compact)
+        pat = "".join(
+            rf"\s*{re.escape(part)}\s*" if part in ("-", "/") else re.escape(part)
+            for part in parts
+            if part
+        )
+        return re.compile(rf"(?<![{_ALNUM_KZ}]){pat}(?![{_ALNUM_KZ}])", re.I)
     return re.compile(re.escape(str(value).strip()), re.I)
 
 
@@ -174,10 +198,17 @@ def _evaluate_field(
         else:
             reasons.append("ungrounded")
 
-    if field_name in ("document_number", "invoice_number") and _NUMBER_ARTIFACT_RE.search(
-        str(value)
-    ):
-        reasons.append("structural_artifact")
+    if field_name in ("document_number", "invoice_number"):
+        s_val = str(value).strip()
+        if (
+            _NUMBER_ARTIFACT_RE.search(s_val)
+            or len(s_val) > 40
+            or len(s_val.split()) >= 3
+            or not any(ch.isdigit() for ch in s_val)
+            or _NUMBER_DATE_CLAUSE_RE.search(s_val)
+            or _IBAN_ANY_RE.match(re.sub(r"\s+", "", s_val).upper())
+        ):
+            reasons.append("structural_artifact")
 
     if ocr_conf is not None and ocr_conf < min_ocr_conf:
         reasons.append("low_ocr_confidence")
@@ -365,6 +396,18 @@ def build_invoice_evidence(
             is_optional_null=(invoice.currency != "KZT"),
         ),
     }
+    has_math_error = any(
+        d.severity == "error" and d.code in _MATH_ERROR_CODES
+        for d in validation.discrepancies
+    )
+    if has_math_error and evidence["total_amount"].review_status == "auto_accepted":
+        evidence["total_amount"] = evidence["total_amount"].model_copy(
+            update={
+                "review_status": "needs_review",
+                "review_reasons": [*evidence["total_amount"].review_reasons, "invoice_math_error"],
+            }
+        )
+
     critical = ("invoice_number", "invoice_date", "currency", "total_amount")
     doc_status = _aggregate_doc_review_status(validation, evidence, critical)
     return evidence, doc_status

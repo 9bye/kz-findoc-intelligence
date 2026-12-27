@@ -152,6 +152,100 @@ def test_unit_price_vs_total_amount_generalization_ru_kz_en() -> None:
     assert out4.total_amount == Decimal("2500000.00")
     assert out4.unit_price == Decimal("250000.00")
 
+    # Case 5: Table header "Цена за ед. | Кол-во | Сумма" + "Итого:" -> preserve total!
+    p_tbl_ru = _doc(
+        [
+            "Акт приема-передачи.\n"
+            "№ | Наименование | Ед. изм. | Кол-во | Цена за ед. | Сумма\n"
+            "1 | Оборудование | шт | 1 | 6 720 000,00 | 6 720 000,00\n"
+            "Итого: 6 720 000,00 тенге"
+        ]
+    )
+    out5, _, demoted5 = reconcile_contract_amounts(
+        _base_contract(
+            document_type="act",
+            unit_price=Decimal("6720000.00"),
+            total_amount=Decimal("6720000.00"),
+        ),
+        p_tbl_ru,
+    )
+    assert demoted5 is False
+    assert out5.total_amount == Decimal("6720000.00")
+
+    # Case 6: English table header with "Unit Price" + "Total:" -> preserve total!
+    p_tbl_en = _doc(
+        [
+            "No Item Qty Unit Price Tax Percent Total Price\n"
+            "1 Service fee 1 100.00 € 19.0% 100.00 €\n"
+            "Total: 119.00 €\n"
+            "TOTAL to be paid\n"
+            "100.00 € 19.00 € 119.00 €"
+        ]
+    )
+    out6, _, demoted6 = reconcile_contract_amounts(
+        _base_contract(
+            currency="EUR",
+            unit_price=Decimal("100.00"),
+            total_amount=Decimal("119.00"),
+        ),
+        p_tbl_en,
+    )
+    assert demoted6 is False
+    assert out6.total_amount == Decimal("119.00")
+
+
+def test_reconciler_clears_noisy_document_number_clauses() -> None:
+    parsed_act = _doc(["Акт выполненных работ\nФорма Р-1\nИтого: 100 000 тенге."])
+    ext_act = _base_contract(
+        document_type="act",
+        document_number="оферты от 01.10.2018 г.",
+        total_amount=Decimal("100000.00"),
+    )
+    out_act, meta_act = reconcile_contract_act(ext_act, parsed_act)
+    assert out_act.document_number is None
+    assert "document_number_noisy_clause_cleared" in meta_act.notes
+
+    ext_long = _base_contract(
+        document_type="act",
+        document_number="(контракт) Приложение № 01 от 01 мая 2023г. к Договору №1 от 01.05.2023",
+        total_amount=Decimal("100000.00"),
+    )
+    out_long, meta_long = reconcile_contract_act(ext_long, parsed_act)
+    assert out_long.document_number is None
+    assert "document_number_noisy_clause_cleared" in meta_long.notes
+
+    parsed_contract = _doc(["Договор № 12-А от 10.01.2025. Общая сумма 50 000 тенге."])
+    ext_noisy = _base_contract(
+        document_type="contract",
+        document_number="15»012025π",
+        total_amount=Decimal("50000.00"),
+    )
+    out_noisy, meta_noisy = reconcile_contract_act(ext_noisy, parsed_contract)
+    assert out_noisy.document_number == "12-А"
+    assert "document_number_noisy_replaced_with_p1" in meta_noisy.notes
+
+
+def test_reconciler_skips_kz_law_boilerplate_and_parses_iso_dates() -> None:
+    parsed_kz = _doc(
+        [
+            "Осы құжат Қазақстан Республикасының 2003 жылғы 7 қаңтардағы "
+            "N 370-II Заңы 7 бабының 1 тармағына сәйкес қағаз тасығыштағы құжатпен бірдей.\n"
+            "Қызмет көрсету туралы шарт\n"
+            "№207 2025-04-03\n"
+            "Шарттың жалпы сомасы 19 188 750.00 теңге."
+        ]
+    )
+    ext_kz = _base_contract(
+        document_type="contract",
+        document_number=None,
+        document_date=date(2025, 4, 3),
+        total_amount=Decimal("19188750.00"),
+    )
+    out_kz, meta_kz = reconcile_contract_act(ext_kz, parsed_kz)
+    assert out_kz.document_number == "207"
+    assert out_kz.document_date == date(2025, 4, 3)
+    assert "document_number_filled_from_p1" in meta_kz.notes
+
 
 def test_preamble_distractor_date_rejected_when_header_missing() -> None:
     parsed = _doc(
