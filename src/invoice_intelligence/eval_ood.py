@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from invoice_intelligence.config import Settings
+from invoice_intelligence.config import DEFAULT_OLLAMA_MODEL, Settings
 from invoice_intelligence.extractor import LLMExtractor
 from invoice_intelligence.pipeline import InvoicePipeline
 
@@ -237,7 +237,7 @@ def _compare_inv_number(predicted: str, expected: str) -> bool:
 
 def evaluate_ood(
     dataset_dir: Path,
-    model: str = "qwen2.5:3b",
+    model: str = DEFAULT_OLLAMA_MODEL,
     pipeline: InvoicePipeline | None = None,
 ) -> dict:
     """Run pipeline over real_samples manifest and collect OOD metrics."""
@@ -369,7 +369,7 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Run OOD baseline eval on real_samples.")
     parser.add_argument("--dataset", type=Path, default=Path("data/real_samples"))
-    parser.add_argument("--model", type=str, default="qwen2.5:3b")
+    parser.add_argument("--model", type=str, default=DEFAULT_OLLAMA_MODEL)
     parser.add_argument("--output", type=Path, default=Path("reports/eval_ood_v3_baseline.json"))
     args = parser.parse_args()
 

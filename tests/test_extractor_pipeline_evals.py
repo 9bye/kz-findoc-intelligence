@@ -462,3 +462,93 @@ def test_ood_strict_invoice_number_and_name_matching() -> None:
     assert _compare_name("Free Service", "Free Service / SAS Free") is True
     assert _compare_name("SAS Free", "Free Service / SAS Free") is True
     assert _compare_name("Pino Bluebird", "Coolblue B.V.") is False
+
+
+def test_ollama_num_ctx_and_dynamic_input_cap() -> None:
+    from invoice_intelligence.extractor import max_ollama_input_chars
+
+    sample = _sample_invoice()
+    captured: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "message": {"content": sample.model_dump_json()},
+                "prompt_eval_count": 200,
+                "eval_count": 100,
+            },
+        )
+
+    long_text = "А" * 12_000
+    for ctx in (4096, 6144):
+        captured.clear()
+        settings = Settings(_env_file=None, llm_provider="local", ollama_num_ctx=ctx)
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            extractor = LLMExtractor(
+                settings=settings, http_client=client, max_attempts=1, retry_wait_seconds=0
+            )
+            res = extractor.extract(long_text)
+        assert res.model == settings.ollama_model
+        assert captured[0]["options"]["num_ctx"] == ctx
+        prefix = "Extract structured JSON from:\n\n"
+        sent_text = captured[0]["messages"][1]["content"].removeprefix(prefix)
+        assert len(sent_text) == max_ollama_input_chars(ctx)
+
+
+def test_pipeline_windowing_tracks_local_ollama_num_ctx() -> None:
+    from invoice_intelligence.parser import ParsedDocument, ParsedPage
+    from invoice_intelligence.windowing import DEFAULT_MAX_WINDOW_CHARS, max_window_chars_for_ctx
+
+    assert (
+        max_window_chars_for_ctx(4096)
+        < max_window_chars_for_ctx(6144)
+        < max_window_chars_for_ctx(8192)
+    )
+    assert max_window_chars_for_ctx(6144) < DEFAULT_MAX_WINDOW_CHARS
+
+    body = "Счет на оплату № 1 от 15.01.2026 " + ("Позиция 1000 KZT " * 500)
+    parsed = ParsedDocument(
+        filename="long.pdf",
+        sha256="a" * 64,
+        page_count=1,
+        text=body,
+        is_scanned_likely=False,
+        pages=[ParsedPage(page_number=1, text=body, char_count=len(body), is_scanned_likely=False)],
+    )
+    sample = _sample_invoice()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "message": {"content": sample.model_dump_json()},
+                "choices": [{"message": {"content": sample.model_dump_json()}}],
+                "prompt_eval_count": 200,
+                "eval_count": 100,
+            },
+        )
+
+    local_settings = Settings(_env_file=None, llm_provider="local", ollama_num_ctx=4096)
+    cloud_settings = Settings(
+        _env_file=None, llm_provider="openai", openai_api_key="test-key", ollama_num_ctx=4096
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        local_res = InvoicePipeline(
+            settings=local_settings,
+            extractor=LLMExtractor(
+                settings=local_settings, http_client=client, max_attempts=1, retry_wait_seconds=0
+            ),
+        ).process_parsed(parsed)
+        cloud_res = InvoicePipeline(
+            settings=cloud_settings,
+            extractor=LLMExtractor(
+                settings=cloud_settings, http_client=client, max_attempts=1, retry_wait_seconds=0
+            ),
+        ).process_parsed(parsed)
+
+    assert local_res.windowed is not None
+    assert cloud_res.windowed is not None
+    assert local_res.windowed.windowed_chars <= max_window_chars_for_ctx(4096)
+    assert cloud_res.windowed.windowed_chars > max_window_chars_for_ctx(4096)

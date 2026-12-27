@@ -112,6 +112,13 @@ def test_party_supports_international_and_rejects_empty_name() -> None:
 def test_settings_defaults() -> None:
     settings = Settings(_env_file=None)
     assert settings.llm_provider == "local"
-    assert settings.ollama_model == "qwen2.5:3b"
+    assert settings.ollama_model == "qwen3:4b-instruct-2507-q4_K_M"
+    assert settings.ollama_num_ctx == 6144
     assert settings.openai_model == "gpt-4o-mini"
     assert settings.default_vat_rate == Decimal("0.12")
+
+    custom = Settings(_env_file=None, ollama_num_ctx=4096)
+    assert custom.ollama_num_ctx == 4096
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ollama_num_ctx=1024)

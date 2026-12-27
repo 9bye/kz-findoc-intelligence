@@ -29,6 +29,16 @@ ocr = [
     "rapidocr>=3.0.0",
     "onnxruntime>=1.20.0",
 ]
+ocr-dml = [
+    "pypdfium2>=4.30.0",
+    "rapidocr>=3.0.0",
+    "onnxruntime-directml>=1.20.0",
+]
+ocr-cuda = [
+    "pypdfium2>=4.30.0",
+    "rapidocr>=3.0.0",
+    "onnxruntime-gpu>=1.20.0,<1.25.0",
+]
 
 [dependency-groups]
 dev = [
@@ -52,6 +62,15 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.uv]
+conflicts = [
+    [
+        { extra = "ocr" },
+        { extra = "ocr-dml" },
+        { extra = "ocr-cuda" },
+    ],
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

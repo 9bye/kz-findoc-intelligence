@@ -1,11 +1,102 @@
-"""Optional pluggable local CPU ONNX OCR fallback (RapidOCR + pypdfium2)."""
+"""Optional pluggable local ONNX OCR fallback (RapidOCR + pypdfium2, CPU/CUDA/DirectML)."""
 
+import argparse
+import gc
+import json
+import logging
 import statistics
-from typing import Literal, Protocol
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, Literal, Protocol
 
 from invoice_intelligence.parser import OcrBlock, OcrPageOutput
 
+logger = logging.getLogger("invoice_intelligence.ocr")
+
 OcrLang = Literal["cyrillic", "eslav"]
+OcrDevice = Literal["auto", "cpu", "cuda", "dml"]
+ResolvedOcrDevice = Literal["cpu", "cuda", "dml"]
+
+
+def resolve_ocr_provider(
+    requested: OcrDevice = "auto",
+    available_providers: Sequence[str] | None = None,
+) -> ResolvedOcrDevice:
+    """Resolve the active ONNX Runtime execution provider with safe CPU fallback."""
+    if requested == "cpu":
+        return "cpu"
+
+    if available_providers is None:
+        try:
+            import onnxruntime as ort
+
+            available: list[str] = list(ort.get_available_providers())
+        except ImportError:
+            return "cpu"
+    else:
+        available = list(available_providers)
+
+    if requested == "cuda":
+        if "CUDAExecutionProvider" in available:
+            return "cuda"
+        logger.warning(
+            "Requested ocr_device='cuda' but CUDAExecutionProvider is unavailable (%s); "
+            "falling back to CPU.",
+            available,
+        )
+        return "cpu"
+
+    if requested == "dml":
+        if "DmlExecutionProvider" in available:
+            return "dml"
+        logger.warning(
+            "Requested ocr_device='dml' but DmlExecutionProvider is unavailable (%s); "
+            "falling back to CPU.",
+            available,
+        )
+        return "cpu"
+
+    # auto: prefer CUDA -> DirectML -> CPU
+    if "CUDAExecutionProvider" in available:
+        return "cuda"
+    if "DmlExecutionProvider" in available:
+        return "dml"
+    return "cpu"
+
+
+def build_rapidocr_params(
+    lang: OcrLang,
+    resolved_device: ResolvedOcrDevice,
+    gpu_device_id: int = 0,
+) -> dict[str, Any]:
+    """Build RapidOCR PP-OCRv5 params configured for CPU, CUDA, or DirectML."""
+    from rapidocr import EngineType, LangRec, ModelType, OCRVersion
+
+    lang_enum = LangRec.CYRILLIC if lang == "cyrillic" else LangRec.ESLAV
+    params: dict[str, Any] = {
+        "Det.engine_type": EngineType.ONNXRUNTIME,
+        "Cls.engine_type": EngineType.ONNXRUNTIME,
+        "Rec.engine_type": EngineType.ONNXRUNTIME,
+        "Rec.lang_type": lang_enum,
+        "Rec.ocr_version": OCRVersion.PPOCRV5,
+        "Rec.model_type": ModelType.MOBILE,
+        "Global.use_cls": True,
+    }
+    if resolved_device == "cuda":
+        params["EngineConfig.onnxruntime.use_cuda"] = True
+        params["EngineConfig.onnxruntime.cuda_ep_cfg"] = {
+            "device_id": gpu_device_id,
+            "arena_extend_strategy": "kSameAsRequested",
+            "cudnn_conv_algo_search": "HEURISTIC",
+            "do_copy_in_default_stream": True,
+        }
+    elif resolved_device == "dml":
+        params["EngineConfig.onnxruntime.use_dml"] = True
+        params["EngineConfig.onnxruntime.dml_ep_cfg"] = {"device_id": gpu_device_id}
+    return params
 
 
 class OcrEngine(Protocol):
@@ -187,8 +278,23 @@ def _quality_score(boxes_raw: object, avg_conf: float | None, blocks: list[OcrBl
     return avg_conf * sum(len(b.text) for b in blocks)
 
 
+def _patch_rapidocr_dml_dict_config() -> None:
+    """Work around RapidOCR 3.10.x returning OmegaConf DictConfig from dml_ep_cfg()."""
+    from rapidocr.inference_engine.onnxruntime.provider_config import ProviderConfig
+
+    if getattr(ProviderConfig.dml_ep_cfg, "_patched_to_dict", False):
+        return
+    orig = ProviderConfig.dml_ep_cfg
+
+    def _dml_ep_cfg_plain(self: Any) -> dict[str, Any]:
+        return dict(orig(self))
+
+    _dml_ep_cfg_plain._patched_to_dict = True  # type: ignore[attr-defined]
+    ProviderConfig.dml_ep_cfg = _dml_ep_cfg_plain  # type: ignore[method-assign]
+
+
 class RapidOcrEngine:
-    """CPU-only ONNX OCR engine using pypdfium2 rendering and RapidOCR PP-OCRv5."""
+    """ONNX OCR engine (CPU/CUDA/DirectML) using pypdfium2 rendering and RapidOCR PP-OCRv5."""
 
     engine_name: str = "rapidocr_ppocrv5"
 
@@ -198,35 +304,113 @@ class RapidOcrEngine:
         lang: OcrLang = "cyrillic",
         auto_rotate: bool = True,
         roi_ocr_enabled: bool = True,
+        device: OcrDevice = "auto",
+        gpu_device_id: int = 0,
+        release_gpu_after_doc: bool = True,
     ) -> None:
         self.dpi = dpi
         self.lang = lang
         self.auto_rotate = auto_rotate
         self.roi_ocr_enabled = roi_ocr_enabled
+        self.device = device
+        self.gpu_device_id = gpu_device_id
+        self.release_gpu_after_doc = release_gpu_after_doc
+        self.active_device: ResolvedOcrDevice = "cpu"
         self._engine = None
+
+    @property
+    def uses_gpu(self) -> bool:
+        """Return True when the resolved execution provider targets CUDA or DirectML."""
+        return resolve_ocr_provider(self.device) in ("cuda", "dml")
+
+    def _run_in_subprocess(
+        self,
+        pdf_bytes: bytes,
+        page_numbers: list[int],
+        resolved: ResolvedOcrDevice,
+    ) -> dict[int, OcrPageOutput]:
+        """Run GPU OCR in a short-lived worker process so the OS reclaims 100% of VRAM on exit."""
+        unique_pages = sorted(set(page_numbers))
+        with tempfile.TemporaryDirectory(prefix="inv_ocr_") as tmpdir:
+            in_path = Path(tmpdir) / "input.pdf"
+            out_path = Path(tmpdir) / "output.json"
+            in_path.write_bytes(pdf_bytes)
+            cmd = [
+                sys.executable,
+                "-m",
+                "invoice_intelligence.ocr",
+                "--input",
+                str(in_path),
+                "--output",
+                str(out_path),
+                "--pages",
+                ",".join(str(p) for p in unique_pages),
+                "--dpi",
+                str(self.dpi),
+                "--lang",
+                self.lang,
+                "--device",
+                resolved,
+                "--gpu-device-id",
+                str(self.gpu_device_id),
+            ]
+            if not self.auto_rotate:
+                cmd.append("--no-auto-rotate")
+            if not self.roi_ocr_enabled:
+                cmd.append("--no-roi-ocr")
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                check=False,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    f"OCR subprocess ({resolved}) failed with code {proc.returncode}: "
+                    f"{(proc.stderr or proc.stdout or '')[-400:]}"
+                )
+            raw = json.loads(out_path.read_text(encoding="utf-8"))
+        return {int(k): OcrPageOutput.model_validate(v) for k, v in raw.items()}
+
+    def release(self) -> None:
+        """Drop ONNX sessions and collect garbage to return GPU VRAM immediately."""
+        if self._engine is not None:
+            self._engine = None
+            gc.collect()
 
     def _get_engine(self):
         if self._engine is not None:
             return self._engine
         try:
-            from rapidocr import EngineType, LangRec, ModelType, OCRVersion, RapidOCR
+            from rapidocr import RapidOCR
         except ImportError as exc:
             raise ImportError(
                 "OCR dependencies are not installed. Install them with: uv sync --extra ocr"
             ) from exc
 
-        lang_enum = LangRec.CYRILLIC if self.lang == "cyrillic" else LangRec.ESLAV
-        self._engine = RapidOCR(
-            params={
-                "Det.engine_type": EngineType.ONNXRUNTIME,
-                "Cls.engine_type": EngineType.ONNXRUNTIME,
-                "Rec.engine_type": EngineType.ONNXRUNTIME,
-                "Rec.lang_type": lang_enum,
-                "Rec.ocr_version": OCRVersion.PPOCRV5,
-                "Rec.model_type": ModelType.MOBILE,
-                "Global.use_cls": True,
-            }
+        self.active_device = resolve_ocr_provider(self.device)
+        if self.active_device == "dml":
+            _patch_rapidocr_dml_dict_config()
+        elif self.active_device == "cuda":
+            try:
+                import onnxruntime as ort
+
+                preload = getattr(ort, "preload_dlls", None)
+                if callable(preload):
+                    preload()
+            except Exception:  # noqa: BLE001
+                logger.debug("onnxruntime.preload_dlls() skipped", exc_info=True)
+
+        self.engine_name = f"rapidocr_ppocrv5_{self.active_device}"
+        params = build_rapidocr_params(
+            lang=self.lang,
+            resolved_device=self.active_device,
+            gpu_device_id=self.gpu_device_id,
         )
+        self._engine = RapidOCR(params=params)
         return self._engine
 
     def ocr_pdf_pages_structured(
@@ -237,6 +421,12 @@ class RapidOcrEngine:
         """Render only ``page_numbers`` (1-based), returning structured blocks and metadata."""
         if not page_numbers:
             return {}
+        if self._engine is None and self.release_gpu_after_doc:
+            resolved = resolve_ocr_provider(self.device)
+            if resolved in ("cuda", "dml"):
+                self.active_device = resolved
+                self.engine_name = f"rapidocr_ppocrv5_{resolved}"
+                return self._run_in_subprocess(pdf_bytes, page_numbers, resolved)
         try:
             import numpy as np
             import pypdfium2 as pdfium
@@ -316,6 +506,8 @@ class RapidOcrEngine:
                 outputs[page_num] = page_out
         finally:
             pdf_doc.close()
+            if self.release_gpu_after_doc and self.active_device in ("cuda", "dml"):
+                self.release()
 
         return outputs
 
@@ -323,3 +515,36 @@ class RapidOcrEngine:
         """Render only ``page_numbers`` (1-based) to images and extract text lines via RapidOCR."""
         structured = self.ocr_pdf_pages_structured(pdf_bytes, page_numbers)
         return {page_num: out.text for page_num, out in structured.items()}
+
+
+def _worker_main() -> int:
+    parser = argparse.ArgumentParser(description="Isolated GPU OCR worker subprocess.")
+    parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--pages", type=str, required=True)
+    parser.add_argument("--dpi", type=int, default=200)
+    parser.add_argument("--lang", choices=("cyrillic", "eslav"), default="cyrillic")
+    parser.add_argument("--device", choices=("cpu", "cuda", "dml"), default="dml")
+    parser.add_argument("--gpu-device-id", type=int, default=0)
+    parser.add_argument("--no-auto-rotate", action="store_true")
+    parser.add_argument("--no-roi-ocr", action="store_true")
+    args = parser.parse_args()
+
+    page_numbers = [int(p.strip()) for p in args.pages.split(",") if p.strip()]
+    engine = RapidOcrEngine(
+        dpi=args.dpi,
+        lang=args.lang,
+        auto_rotate=not args.no_auto_rotate,
+        roi_ocr_enabled=not args.no_roi_ocr,
+        device=args.device,
+        gpu_device_id=args.gpu_device_id,
+        release_gpu_after_doc=False,
+    )
+    outputs = engine.ocr_pdf_pages_structured(args.input.read_bytes(), page_numbers)
+    payload = {str(k): v.model_dump(mode="json") for k, v in outputs.items()}
+    args.output.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_worker_main())
