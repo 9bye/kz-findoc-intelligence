@@ -777,6 +777,13 @@ async def test_delete_document_endpoint_and_cross_instance_db_rate_limiter(
                 assert blocked.status_code == 429
                 assert int(blocked.headers["retry-after"]) >= 1
 
+                # Detail response exposes structured discrepancies list (no DB migration needed).
+                detail = await c2.get(f"/documents/{doc_id}")
+                assert detail.status_code == 200
+                val_summary = detail.json()["validation_summary"]
+                assert val_summary is not None
+                assert isinstance(val_summary["discrepancies"], list)
+
                 # Delete document returns 204 and subsequent GET/DELETE return 404.
                 deleted = await c2.delete(f"/documents/{doc_id}")
                 assert deleted.status_code == 204

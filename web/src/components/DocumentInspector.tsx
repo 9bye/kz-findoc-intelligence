@@ -17,6 +17,12 @@ import {
 } from "@/lib/api";
 import { StatusBadge } from "./Badge";
 import { PipelineRibbon } from "./PipelineRibbon";
+import {
+  explainDiscrepancy,
+  explainGuardrail,
+  explainProcessingIssue,
+  parseDiscrepanciesFromHumanReadable,
+} from "@/lib/explanations";
 
 export type InspectorTab = "audit" | "review" | "qa";
 
@@ -159,6 +165,19 @@ export function DocumentInspector({
       : [];
 
   const needsRetry = doc.status === "failed" || doc.status === "processing";
+  const showStatusNotice = needsRetry || doc.status === "scanned_needs_ocr";
+  const processingInfo = showStatusNotice
+    ? explainProcessingIssue(doc.status, doc.error_message)
+    : null;
+  const guardrailInfo =
+    doc.guardrail.is_safe === false ? explainGuardrail(doc.guardrail) : null;
+  const currencyCode = typeof currency === "string" ? currency : null;
+  const resolvedDiscrepancies =
+    doc.validation_summary && !doc.validation_summary.is_valid
+      ? doc.validation_summary.discrepancies && doc.validation_summary.discrepancies.length > 0
+        ? doc.validation_summary.discrepancies
+        : parseDiscrepanciesFromHumanReadable(doc.validation_summary.human_readable)
+      : [];
 
   async function handleReviewSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -330,57 +349,82 @@ export function DocumentInspector({
       <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
         {activeTab === "audit" && (
           <div className="space-y-6">
-            {/* Inline Actionable Recovery Strip */}
-            {needsRetry && (
+            {/* Inline Actionable Recovery / Scan Notice Strip */}
+            {processingInfo && (
               <section
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3 text-[13px] ${
+                className={`flex flex-wrap items-start justify-between gap-3 rounded-md border px-4 py-3 text-[13px] ${
                   doc.status === "failed"
                     ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
                     : "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-ink)]"
                 }`}
                 role="alert"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">
-                    {doc.status === "failed"
-                      ? "Extraction failed"
-                      : "Document appears interrupted in processing"}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-semibold">{processingInfo.title}</p>
+                  <p className="text-[12px] leading-relaxed">{processingInfo.summary}</p>
+                  <p className="text-[12px] leading-relaxed opacity-90">
+                    <span className="font-medium">Recommended action:</span>{" "}
+                    {processingInfo.action}
                   </p>
-                  <p className="mt-0.5 text-[12px]">
-                    {doc.error_message ||
-                      "The upstream Gemini API call timed out or returned 503. Retry to re-run extraction with automatic fallback models."}
-                  </p>
+                  {processingInfo.technicalDetail ? (
+                    <details className="pt-1 text-[11px] opacity-80">
+                      <summary className="cursor-pointer font-medium hover:opacity-100">
+                        Technical details
+                      </summary>
+                      <pre className="mt-1 whitespace-pre-wrap font-mono">
+                        {processingInfo.technicalDetail}
+                      </pre>
+                    </details>
+                  ) : null}
                 </div>
-                <button
-                  type="button"
-                  onClick={onRequestUpload}
-                  disabled={retryBusy}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:opacity-55"
-                >
-                  Upload PDF to retry
-                </button>
+                {needsRetry && (
+                  <button
+                    type="button"
+                    onClick={onRequestUpload}
+                    disabled={retryBusy}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:opacity-55"
+                  >
+                    Upload PDF to retry
+                  </button>
+                )}
               </section>
             )}
 
             {/* Guardrail Quarantine */}
-            {doc.guardrail.is_safe === false && (
+            {guardrailInfo && (
               <section
-                className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-ink)]"
+                className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3.5 text-[13px] text-[var(--warn-ink)]"
                 role="alert"
               >
-                <div className="flex items-center gap-2 font-semibold">
-                  <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span>
-                    Guardrail quarantine
-                    {doc.guardrail.risk_level ? ` (risk: ${doc.guardrail.risk_level})` : ""}
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                  <span className="inline-flex items-center gap-2">
+                    <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    <span>{guardrailInfo.headline}</span>
+                  </span>
+                  <span className="rounded border border-[var(--warn-border)] px-2 py-0.5 font-mono text-[11px]">
+                    {guardrailInfo.riskLabel}
                   </span>
                 </div>
-                {doc.guardrail.findings.length > 0 ? (
-                  <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[12px]">
-                    {doc.guardrail.findings.map((f, i) => (
-                      <li key={i}>{f}</li>
+                <p className="mt-1.5 text-[12px] leading-relaxed">{guardrailInfo.summary}</p>
+                {guardrailInfo.items.length > 0 ? (
+                  <ul className="mt-3 space-y-2 border-t border-[var(--warn-border)] pt-2.5 text-[12px]">
+                    {guardrailInfo.items.map((item, i) => (
+                      <li key={i} className="leading-relaxed">
+                        <span className="font-semibold">{item.title}:</span> {item.description}
+                      </li>
                     ))}
                   </ul>
+                ) : null}
+                <p className="mt-3 text-[12px] leading-relaxed opacity-90">
+                  <span className="font-medium">Recommended action:</span> {guardrailInfo.action}
+                </p>
+                {doc.guardrail.findings.length > 0 ? (
+                  <details className="mt-2.5 text-[11px] opacity-80">
+                    <summary className="cursor-pointer font-medium hover:opacity-100">
+                      Technical rule IDs
+                    </summary>
+                    <p className="mt-1 font-mono">{doc.guardrail.findings.join(", ")}</p>
+                  </details>
                 ) : null}
               </section>
             )}
@@ -388,7 +432,7 @@ export function DocumentInspector({
             {/* KZ Compliance Verdict */}
             {doc.validation_summary && (
               <section
-                className={`rounded-md border px-4 py-3 ${
+                className={`rounded-md border px-4 py-3.5 ${
                   doc.validation_summary.is_valid
                     ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
                     : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
@@ -402,8 +446,9 @@ export function DocumentInspector({
                       <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                     )}
                     <span>
-                      KZ compliance verdict:{" "}
-                      {doc.validation_summary.is_valid ? "Valid" : "Discrepancies found"}
+                      {doc.validation_summary.is_valid
+                        ? "All compliance checks passed"
+                        : "Discrepancies found during audit"}
                     </span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums">
@@ -411,9 +456,64 @@ export function DocumentInspector({
                     {doc.validation_summary.discrepancy_count === 1 ? "issue" : "issues"}
                   </span>
                 </div>
-                <pre className="mt-2 whitespace-pre-wrap font-mono text-[12px] leading-relaxed">
-                  {doc.validation_summary.human_readable}
-                </pre>
+
+                {doc.validation_summary.is_valid ? (
+                  <p className="mt-1.5 text-[12px] leading-relaxed">
+                    Arithmetic, VAT calculation, date order, and Kazakhstan BIN/IBAN checks all
+                    passed with no issues.
+                  </p>
+                ) : resolvedDiscrepancies.length > 0 ? (
+                  <ul className="mt-3 space-y-3 border-t border-[var(--danger-border)] pt-3">
+                    {resolvedDiscrepancies.map((raw, idx) => {
+                      const info = explainDiscrepancy(raw, currencyCode);
+                      return (
+                        <li key={idx} className="text-[12px] leading-relaxed">
+                          <div className="font-semibold text-[13px]">{info.title}</div>
+                          <p className="mt-0.5">{info.summary}</p>
+                          {(info.expectedLabel || info.actualLabel || info.diffLabel) && (
+                            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 rounded border border-[var(--danger-border)] bg-[var(--bg)]/50 px-3 py-2 font-mono text-[11px] tabular-nums">
+                              {info.expectedLabel ? (
+                                <span>
+                                  <span className="opacity-70">Expected:</span>{" "}
+                                  <strong>{info.expectedLabel}</strong>
+                                </span>
+                              ) : null}
+                              {info.actualLabel ? (
+                                <span>
+                                  <span className="opacity-70">In document:</span>{" "}
+                                  <strong>{info.actualLabel}</strong>
+                                </span>
+                              ) : null}
+                              {info.diffLabel ? (
+                                <span>
+                                  <span className="opacity-70">Difference:</span>{" "}
+                                  <strong>{info.diffLabel}</strong>
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+                          <p className="mt-1.5 opacity-90">
+                            <span className="font-medium">Action:</span> {info.action}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-[12px] leading-relaxed">
+                    One or more compliance checks flagged this document. Open Technical details
+                    below for the full rule output.
+                  </p>
+                )}
+
+                <details className="mt-3 text-[11px] opacity-80">
+                  <summary className="cursor-pointer font-medium hover:opacity-100">
+                    Technical details
+                  </summary>
+                  <pre className="mt-1.5 whitespace-pre-wrap font-mono leading-relaxed">
+                    {doc.validation_summary.human_readable}
+                  </pre>
+                </details>
               </section>
             )}
 
