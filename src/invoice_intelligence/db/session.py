@@ -2,6 +2,7 @@
 
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -19,8 +20,29 @@ from invoice_intelligence.db.models import Base
 
 logger = logging.getLogger("invoice_intelligence.db")
 
-LATEST_ALEMBIC_REVISION = "0005_document_chunks_pgvector"
+_FALLBACK_ALEMBIC_HEAD = "0006_rate_limit_events"
 _MIGRATION_ADVISORY_LOCK_ID = 83910421
+
+
+@lru_cache(maxsize=1)
+def get_alembic_head_revision() -> str:
+    """Resolve the current Alembic head revision dynamically from ``alembic/versions``."""
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        repo_root = _find_alembic_root()
+        cfg = Config(str(repo_root / "alembic.ini"))
+        cfg.set_main_option("script_location", str(repo_root / "alembic"))
+        head = ScriptDirectory.from_config(cfg).get_current_head()
+        if head:
+            return str(head)
+    except Exception:
+        logger.warning("Could not resolve Alembic head dynamically; using fallback.")
+    return _FALLBACK_ALEMBIC_HEAD
+
+
+LATEST_ALEMBIC_REVISION = get_alembic_head_revision()
 
 
 def normalize_async_database_url(database_url: str) -> tuple[str, dict[str, object]]:
@@ -129,12 +151,27 @@ async def _current_alembic_revision(conn) -> str | None:
         return None
 
 
+async def check_db_readiness(engine: AsyncEngine) -> tuple[bool, str | None, str | None]:
+    """Verify DB connectivity and (on PostgreSQL) that Alembic is at head revision."""
+    expected = None if engine.dialect.name == "sqlite" else get_alembic_head_revision()
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+            if engine.dialect.name == "sqlite":
+                return True, "sqlite", None
+            current = await _current_alembic_revision(conn)
+            return current == expected, current, expected
+    except Exception:
+        return False, None, expected
+
+
 async def ensure_migrations_up_to_date(database_url: str) -> None:
     """Idempotently run Alembic ``upgrade head`` when behind the latest revision.
 
     Uses a PostgreSQL advisory lock to prevent concurrent serverless cold starts
     from racing on DDL migrations.
     """
+    target_revision = get_alembic_head_revision()
     clean_url, connect_args = normalize_async_database_url(database_url)
     if clean_url.startswith("sqlite"):
         await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, database_url)
@@ -152,7 +189,7 @@ async def ensure_migrations_up_to_date(database_url: str) -> None:
     try:
         async with engine.connect() as conn:
             current = await _current_alembic_revision(conn)
-            if current == LATEST_ALEMBIC_REVISION:
+            if current == target_revision:
                 return
             await conn.execute(
                 text("SELECT pg_advisory_lock(:lock_id)"),
@@ -160,12 +197,12 @@ async def ensure_migrations_up_to_date(database_url: str) -> None:
             )
             try:
                 current_after_lock = await _current_alembic_revision(conn)
-                if current_after_lock == LATEST_ALEMBIC_REVISION:
+                if current_after_lock == target_revision:
                     return
                 logger.info(
                     "Running Alembic upgrade head (current=%s target=%s)",
                     current_after_lock,
-                    LATEST_ALEMBIC_REVISION,
+                    target_revision,
                 )
                 await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, migration_url)
             finally:

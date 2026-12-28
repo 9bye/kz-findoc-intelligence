@@ -84,7 +84,9 @@ export interface DocumentDetail {
   human_overrides: Record<string, unknown> | null;
   page_count: number;
   is_scanned_likely: boolean;
+  scanned_page_numbers?: number[];
   ocr_applied: boolean;
+  ocr_pages?: number[];
   guardrail: {
     is_safe: boolean | null;
     risk_level: string | null;
@@ -231,11 +233,13 @@ export async function askDocumentQA(
   documentId: string,
   question: string,
   topK = 5,
+  signal?: AbortSignal,
 ): Promise<ContractQAResponse> {
   const res = await fetch(`${API_BASE}/documents/${encodeURIComponent(documentId)}/qa`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, top_k: topK }),
+    signal,
   });
   return parseJson<ContractQAResponse>(res);
 }

@@ -3,6 +3,7 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 
 import anyio
@@ -35,12 +36,14 @@ from invoice_intelligence.api.schemas import (
     GuardrailSummaryResponse,
     HealthResponse,
     MetricsSummaryResponse,
+    ReadinessResponse,
     ValidationSummaryResponse,
 )
 from invoice_intelligence.config import Settings
 from invoice_intelligence.db.models import DocumentRecord
 from invoice_intelligence.db.repository import DocumentRepository
 from invoice_intelligence.db.session import (
+    check_db_readiness,
     create_engine_and_sessionmaker,
     ensure_migrations_up_to_date,
     init_db,
@@ -67,6 +70,20 @@ _ERR_QA_FAILED = "Contract Q&A generation failed."
 _ERR_INTERNAL = "Internal server error."
 _RETRYABLE_STATUSES = ("failed", "scanned_needs_ocr")
 _REPROCESSABLE_STATUSES = ("processed", "failed", "scanned_needs_ocr")
+_STALE_PROCESSING_SECONDS = 300
+
+
+def _is_stale_inflight(
+    record: DocumentRecord, stale_after_seconds: int = _STALE_PROCESSING_SECONDS
+) -> bool:
+    if record.status not in ("pending", "processing"):
+        return False
+    updated = record.updated_at
+    if updated is None:
+        return False
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - updated).total_seconds() >= stale_after_seconds
 
 
 def _to_summary(record: DocumentRecord) -> DocumentSummaryResponse:
@@ -386,6 +403,20 @@ def create_app(
             app_env=cfg.app_env,
         )
 
+    @app.get("/ready", response_model=ReadinessResponse, tags=["system"])
+    async def ready(request: Request) -> Response:
+        ok, current_rev, expected_rev = await check_db_readiness(request.app.state.engine)
+        payload = ReadinessResponse(
+            status="ready" if ok else "not_ready",
+            database="ok" if ok else "error",
+            alembic_revision=current_rev,
+            expected_revision=expected_rev,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=payload.model_dump(mode="json"),
+        )
+
     @app.post("/demo/seed", tags=["system"])
     async def seed_demo(request: Request) -> dict[str, object]:
         cfg: Settings = request.app.state.settings
@@ -700,11 +731,22 @@ def create_app(
             )
 
             if not created:
-                can_reprocess = force_reprocess and record.status in _REPROCESSABLE_STATUSES
-                can_retry = retry and record.status in _RETRYABLE_STATUSES
+                stale_inflight = _is_stale_inflight(record)
+                can_reprocess = force_reprocess and (
+                    record.status in _REPROCESSABLE_STATUSES or stale_inflight
+                )
+                can_retry = retry and (
+                    record.status in _RETRYABLE_STATUSES or stale_inflight
+                )
                 if (can_reprocess or can_retry) and not needs_scan_only:
                     allowed = _REPROCESSABLE_STATUSES if can_reprocess else _RETRYABLE_STATUSES
-                    claimed = await repo.claim_retry(session, record.id, allowed)
+                    claimed = await repo.claim_retry(
+                        session,
+                        record.id,
+                        allowed,
+                        allow_stale_processing=stale_inflight,
+                        stale_after_seconds=_STALE_PROCESSING_SECONDS,
+                    )
                     if claimed:
                         logger.info(
                             "Reprocess claimed document_id=%s sha256=%s force=%s",

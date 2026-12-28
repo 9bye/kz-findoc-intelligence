@@ -1,8 +1,10 @@
 """Grounded contract Q&A with deterministic citation verification and refusal gate."""
 
 import json
+import re
 import time
 from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
 
 import httpx
 from pydantic import BaseModel, Field
@@ -69,15 +71,78 @@ class ContractQAResponse(BaseModel):
     grounding_verified: bool
 
 
+_NUMBER_RE = re.compile(r"\d+(?:[\s\u00a0]\d{3})*(?:[.,]\d+)?")
+_PERCENT_NUMBER_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+_PAGE_REF_RE = re.compile(
+    r"(?:стр\.?|страниц[аеы]|бет(?:і)?|page|p\.)\s*\d+",
+    re.IGNORECASE,
+)
+
+
 def _normalize_ws(text: str) -> str:
     return " ".join((text or "").lower().split())
+
+
+def _canonical_number(raw: str) -> str:
+    compact = raw.replace("\u00a0", "").replace(" ", "").replace(",", ".")
+    try:
+        dec = Decimal(compact).normalize()
+        # Avoid scientific notation like 1.5E+6
+        return format(dec, "f")
+    except InvalidOperation:
+        return compact
+
+
+def _extract_normalized_numbers(text: str) -> set[str]:
+    nums: set[str] = set()
+    for match in _NUMBER_RE.finditer(text or ""):
+        nums.add(_canonical_number(match.group(0)))
+    return nums
+
+
+def _extract_raw_digit_groups(text: str) -> set[str]:
+    groups: set[str] = set()
+    for match in re.finditer(r"\d+", text or ""):
+        tok = match.group(0)
+        groups.add(tok)
+        stripped = tok.lstrip("0") or "0"
+        groups.add(stripped)
+    return groups
+
+
+def _answer_numbers_grounded(answer: str, source_text: str) -> bool:
+    """Verify significant numbers and percentages in an answer exist in cited chunks."""
+    cleaned = _PAGE_REF_RE.sub(" ", answer or "")
+    src_nums = _extract_normalized_numbers(source_text)
+    src_groups = _extract_raw_digit_groups(source_text)
+
+    for match in _PERCENT_NUMBER_RE.finditer(cleaned):
+        val = _canonical_number(match.group(1))
+        if val not in src_nums and match.group(1) not in src_groups:
+            return False
+
+    for match in _NUMBER_RE.finditer(cleaned):
+        raw = match.group(0)
+        norm = _canonical_number(raw)
+        is_significant = (
+            "." in norm
+            or len(norm.replace("-", "")) >= 2
+        )
+        if not is_significant:
+            continue
+        if norm in src_nums:
+            continue
+        if norm.isdigit() and (norm in src_groups or (norm.lstrip("0") or "0") in src_groups):
+            continue
+        return False
+    return True
 
 
 def verify_citation(
     quote: str,
     chunk_content: str,
     *,
-    min_overlap: float = 0.65,
+    min_overlap: float = 0.80,
 ) -> bool:
     """Verify deterministically that a quoted snippet actually appears in chunk_content."""
     norm_quote = _normalize_ws(quote)
@@ -88,6 +153,17 @@ def verify_citation(
         return False
     if norm_quote in norm_chunk:
         return True
+
+    q_nums = _extract_normalized_numbers(norm_quote)
+    if q_nums:
+        c_nums = _extract_normalized_numbers(norm_chunk)
+        c_groups = _extract_raw_digit_groups(norm_chunk)
+        for num in q_nums:
+            if num in c_nums:
+                continue
+            if num.isdigit() and (num in c_groups or (num.lstrip("0") or "0") in c_groups):
+                continue
+            return False
 
     q_tokens = {
         tok
@@ -290,8 +366,10 @@ class ContractQAEngine:
                 grounding_verified=True,
             )
 
-        # Anti-hallucination refusal gate: never return answered=True without a verified quote.
-        if not verified:
+        # Anti-hallucination refusal gate: never return answered=True without a verified quote
+        # and grounded significant numbers / percentages in the cited chunks.
+        cited_source = "\n".join(by_idx[c.chunk_index].content for c in verified)
+        if not verified or not _answer_numbers_grounded(raw.answer, cited_source):
             return ContractQAResponse(
                 document_id=document_id,
                 question=question,

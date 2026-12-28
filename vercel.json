@@ -30,6 +30,12 @@
       }
     },
     {
+      "source": "/ready",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"

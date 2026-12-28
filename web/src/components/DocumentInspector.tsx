@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -103,10 +103,16 @@ export function DocumentInspector({
   const [qaBusy, setQaBusy] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
   const [qaHistory, setQaHistory] = useState<ContractQAResponse[]>([]);
+  const activeDocIdRef = useRef(doc.document_id);
+  const qaAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    activeDocIdRef.current = doc.document_id;
+    qaAbortRef.current?.abort();
+    qaAbortRef.current = null;
     setQaHistory([]);
     setQaError(null);
+    setQaBusy(false);
     setQuestion("");
     setReviewMsg(null);
     setTotalOverride("");
@@ -121,6 +127,12 @@ export function DocumentInspector({
       setDecision("approved");
     }
   }, [doc.document_id, doc.human_review_decision]);
+
+  useEffect(() => {
+    return () => {
+      qaAbortRef.current?.abort();
+    };
+  }, []);
 
   async function handleConfirmDelete() {
     setDeleteBusy(true);
@@ -137,9 +149,45 @@ export function DocumentInspector({
   }
 
   const extracted = doc.extracted ?? {};
-  const currency = extracted.currency;
-  const supplier = extractParty(extracted.supplier ?? extracted.contractor);
-  const buyer = extractParty(extracted.buyer ?? extracted.customer);
+  const overridesMap = doc.human_overrides ?? {};
+  const effective: Record<string, unknown> = { ...extracted };
+  for (const field of [
+    "invoice_number",
+    "invoice_date",
+    "currency",
+    "total_amount",
+    "vat_mode",
+    "vat_amount",
+  ]) {
+    if (overridesMap[field] !== undefined && overridesMap[field] !== null) {
+      effective[field] = overridesMap[field];
+    }
+  }
+  const currency = effective.currency;
+  const rawSupplier = extractParty(extracted.supplier ?? extracted.contractor);
+  const rawBuyer = extractParty(extracted.buyer ?? extracted.customer);
+  const supplier = {
+    name:
+      typeof overridesMap.supplier_name === "string"
+        ? overridesMap.supplier_name
+        : rawSupplier.name,
+    bin:
+      typeof overridesMap.supplier_bin_iin === "string"
+        ? overridesMap.supplier_bin_iin
+        : rawSupplier.bin,
+    iban: rawSupplier.iban,
+  };
+  const buyer = {
+    name:
+      typeof overridesMap.buyer_name === "string" ? overridesMap.buyer_name : rawBuyer.name,
+    bin:
+      typeof overridesMap.buyer_bin_iin === "string"
+        ? overridesMap.buyer_bin_iin
+        : rawBuyer.bin,
+    iban: rawBuyer.iban,
+  };
+  const hasTotalOverride =
+    overridesMap.total_amount !== undefined && overridesMap.total_amount !== null;
   const lineItems = Array.isArray(extracted.line_items)
     ? (extracted.line_items as Array<Record<string, unknown>>)
     : [];
@@ -173,6 +221,7 @@ export function DocumentInspector({
       });
       return;
     }
+    const targetDocId = doc.document_id;
     setReviewBusy(true);
     setReviewMsg(null);
     try {
@@ -180,24 +229,28 @@ export function DocumentInspector({
       if (decision === "edited" && totalOverride.trim()) {
         overrides.total_amount = totalOverride.trim();
       }
-      const updated = await submitReview(doc.document_id, {
+      const updated = await submitReview(targetDocId, {
         decision,
         reviewer: reviewer.trim() || "auditor@demo.kz",
         notes: notes.trim() || undefined,
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
       });
+      if (activeDocIdRef.current !== targetDocId) return;
       onUpdated(updated);
       setReviewMsg({
         kind: "ok",
         text: t.savedDecision(badges.labels[decision] ?? decision),
       });
     } catch (err) {
+      if (activeDocIdRef.current !== targetDocId) return;
       setReviewMsg({
         kind: "err",
         text: err instanceof Error ? err.message : t.saveDecisionError,
       });
     } finally {
-      setReviewBusy(false);
+      if (activeDocIdRef.current === targetDocId) {
+        setReviewBusy(false);
+      }
     }
   }
 
@@ -207,16 +260,37 @@ export function DocumentInspector({
       setQaError(t.qaMinLengthError);
       return;
     }
+    const targetDocId = doc.document_id;
+    qaAbortRef.current?.abort();
+    const controller = new AbortController();
+    qaAbortRef.current = controller;
     setQaBusy(true);
     setQaError(null);
     try {
-      const res = await askDocumentQA(doc.document_id, q, 5);
+      const res = await askDocumentQA(targetDocId, q, 5, controller.signal);
+      if (
+        controller.signal.aborted ||
+        activeDocIdRef.current !== targetDocId ||
+        res.document_id !== targetDocId
+      ) {
+        return;
+      }
       setQaHistory((prev) => [res, ...prev]);
       if (!promptText) setQuestion("");
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        activeDocIdRef.current !== targetDocId ||
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (err instanceof Error && err.name === "AbortError")
+      ) {
+        return;
+      }
       setQaError(err instanceof Error ? err.message : t.qaFailedError);
     } finally {
-      setQaBusy(false);
+      if (!controller.signal.aborted && activeDocIdRef.current === targetDocId) {
+        setQaBusy(false);
+      }
     }
   }
 
@@ -519,33 +593,38 @@ export function DocumentInspector({
                       <h3 className="text-[12px] font-medium text-[var(--ink-muted)]">
                         {t.extractedRecord}
                       </h3>
-                      {extracted.vat_mode ? (
+                      {effective.vat_mode ? (
                         <span className="mt-1 inline-flex items-center rounded-md border border-[var(--gold-border)] bg-[var(--gold-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--gold-ink)]">
-                          {formatVatMode(extracted.vat_mode, locale)}
+                          {formatVatMode(effective.vat_mode, locale)}
                         </span>
                       ) : null}
                     </div>
-                    {extracted.total_amount !== undefined && extracted.total_amount !== null ? (
-                      <div className="text-accent-gradient font-mono text-[24px] font-semibold tracking-[-0.03em] tabular-nums sm:text-[28px]">
-                        {formatMoney(extracted.total_amount, currency)}
+                    {effective.total_amount !== undefined && effective.total_amount !== null ? (
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="text-accent-gradient font-mono text-[24px] font-semibold tracking-[-0.03em] tabular-nums sm:text-[28px]">
+                          {formatMoney(effective.total_amount, currency)}
+                        </div>
+                        {hasTotalOverride ? (
+                          <StatusBadge value="edited" prefix={badges.auditPrefix} locale={locale} />
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
 
                   <dl className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] sm:grid-cols-4">
                     {[
-                      [t.docNumber, String(extracted.invoice_number ?? extracted.document_number ?? "—"), true],
-                      [t.date, String(extracted.invoice_date ?? extracted.document_date ?? "—"), true],
-                      ...(extracted.delivery_date
-                        ? [[t.deliveryDate, String(extracted.delivery_date), true] as [string, string, boolean]]
+                      [t.docNumber, String(effective.invoice_number ?? effective.document_number ?? "—"), true],
+                      [t.date, String(effective.invoice_date ?? effective.document_date ?? "—"), true],
+                      ...(effective.delivery_date
+                        ? [[t.deliveryDate, String(effective.delivery_date), true] as [string, string, boolean]]
                         : []),
-                      ...(extracted.due_date
-                        ? [[t.dueDate, String(extracted.due_date), true] as [string, string, boolean]]
+                      ...(effective.due_date
+                        ? [[t.dueDate, String(effective.due_date), true] as [string, string, boolean]]
                         : []),
                       [t.currency, String(currency ?? "—"), true],
-                      [t.subtotal, formatMoney(extracted.subtotal), true],
-                      [t.vatMode, formatVatMode(extracted.vat_mode, locale), false],
-                      [t.vatAmount, formatMoney(extracted.vat_amount), true],
+                      [t.subtotal, formatMoney(effective.subtotal), true],
+                      [t.vatMode, formatVatMode(effective.vat_mode, locale), false],
+                      [t.vatAmount, formatMoney(effective.vat_amount), true],
                     ].map(([label, val, isMono]) => (
                       <div key={String(label)} className="px-4 py-3">
                         <dt className="text-[11px] text-[var(--ink-muted)]">{String(label)}</dt>

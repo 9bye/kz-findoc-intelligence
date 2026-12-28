@@ -13,6 +13,35 @@ RetrievalMode = Literal["hybrid_pgvector", "hybrid_sqlite", "lexical_only"]
 
 _TOKEN_RE = re.compile(r"[0-9a-zA-Zа-яА-ЯёЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]+")
 _PGVECTOR_DIM = 1024
+_FTS_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "какая", "какой", "какие", "каков", "какова", "каково", "есть", "ли", "или", "и",
+        "в", "на", "по", "с", "к", "о", "об", "от", "до", "за", "из", "для", "при",
+        "что", "где", "когда", "кто", "как", "сколько", "это", "не", "нет", "да",
+        "the", "is", "are", "was", "were", "what", "which", "who", "where", "when", "how",
+        "and", "or", "of", "to", "in", "for", "with", "on", "at", "by", "a", "an",
+        "do", "does", "can", "қандай", "бар", "ма", "ме", "ба", "бе", "па", "пе",
+        "және", "мен", "пен", "бен", "туралы", "неше",
+    }
+)
+
+
+def build_pg_or_tsquery(query: str, *, max_terms: int = 16) -> str:
+    """Build a stopword-filtered PostgreSQL OR tsquery string from RU/KK/EN text."""
+    raw_tokens = [
+        tok for tok in tokenize_multilingual(query) if len(tok) >= 2 or tok.isdigit()
+    ]
+    filtered = [tok for tok in raw_tokens if tok not in _FTS_STOPWORDS]
+    chosen = filtered if filtered else raw_tokens
+    unique: list[str] = []
+    seen: set[str] = set()
+    for tok in chosen:
+        if tok not in seen:
+            seen.add(tok)
+            unique.append(tok)
+        if len(unique) >= max_terms:
+            break
+    return " | ".join(unique)
 
 
 class RetrievedChunk(BaseModel):
@@ -205,6 +234,7 @@ async def pgvector_hybrid_retrieve(
 
     candidate_limit = max(top_k * 4, 20)
     qvec_lit = format_pgvector_literal(query_embedding)
+    q_or = build_pg_or_tsquery(query)
     sql = text(
         """
         WITH vec AS (
@@ -220,13 +250,14 @@ async def pgvector_hybrid_retrieve(
         lex AS (
             SELECT
                 id,
-                ts_rank_cd(search_tsv, plainto_tsquery('simple', :q)) AS lexical_score,
+                ts_rank_cd(search_tsv, to_tsquery('simple', :q_or)) AS lexical_score,
                 ROW_NUMBER() OVER (
-                    ORDER BY ts_rank_cd(search_tsv, plainto_tsquery('simple', :q)) DESC
+                    ORDER BY ts_rank_cd(search_tsv, to_tsquery('simple', :q_or)) DESC
                 ) AS r_lex
             FROM document_chunks
             WHERE document_id = :doc_id
-              AND search_tsv @@ plainto_tsquery('simple', :q)
+              AND :q_or <> ''
+              AND search_tsv @@ to_tsquery('simple', :q_or)
             ORDER BY lexical_score DESC
             LIMIT :cand_limit
         ),
@@ -263,7 +294,7 @@ async def pgvector_hybrid_retrieve(
             {
                 "doc_id": document_id,
                 "qvec": qvec_lit,
-                "q": query,
+                "q_or": q_or,
                 "cand_limit": candidate_limit,
                 "rrf_k": rrf_k,
                 "top_k": top_k,

@@ -1,11 +1,11 @@
 """Repository for atomic persistence of documents, items, validations, and LLM runs."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -212,11 +212,25 @@ class DocumentRepository:
         session: AsyncSession,
         doc_id: str,
         allowed_statuses: tuple[str, ...] = ("failed", "scanned_needs_ocr"),
+        *,
+        allow_stale_processing: bool = True,
+        stale_after_seconds: int = 300,
     ) -> bool:
-        """Atomically transition a retryable document back to ``pending``."""
+        """Atomically transition a retryable or stale in-flight document back to ``pending``."""
+        conditions = [DocumentRecord.status.in_(allowed_statuses)]
+        if allow_stale_processing:
+            cutoff = _utcnow() - timedelta(seconds=stale_after_seconds)
+            if session.bind is not None and session.bind.dialect.name == "sqlite":
+                cutoff = cutoff.replace(tzinfo=None)
+            conditions.append(
+                and_(
+                    DocumentRecord.status.in_(("pending", "processing")),
+                    DocumentRecord.updated_at <= cutoff,
+                )
+            )
         stmt = (
             update(DocumentRecord)
-            .where(DocumentRecord.id == doc_id, DocumentRecord.status.in_(allowed_statuses))
+            .where(DocumentRecord.id == doc_id, or_(*conditions))
             .values(status="pending", error_message=None, updated_at=_utcnow())
         )
         result = await session.execute(stmt)
@@ -264,12 +278,18 @@ class DocumentRepository:
 
             record.status = result.status
             record.document_type = result.document_type
-            record.review_status = result.review_status
-            record.human_review_decision = None
-            record.reviewed_by = None
-            record.reviewed_at = None
-            record.review_notes = None
-            record.human_overrides_json = None
+            has_new_extraction = result.status == "processed" and (
+                result.extraction is not None or result.contract_extraction is not None
+            )
+            if has_new_extraction:
+                record.review_status = result.review_status
+                record.human_review_decision = None
+                record.reviewed_by = None
+                record.reviewed_at = None
+                record.review_notes = None
+                record.human_overrides_json = None
+            elif record.human_review_decision is None:
+                record.review_status = result.review_status
             record.page_count = result.parsed.page_count
             record.is_scanned_likely = result.parsed.is_scanned_likely
             record.scanned_pages_json = list(result.parsed.scanned_page_numbers)

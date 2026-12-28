@@ -263,6 +263,9 @@ def build_contract_evidence(
     parsed: ParsedDocument,
     validation: DiscrepancyReport,
     reconcile_meta: ReconciliationMeta | None = None,
+    *,
+    window_truncated: bool = False,
+    unread_scanned_pages: list[int] | None = None,
 ) -> tuple[dict[str, FieldEvidence], ReviewStatus]:
     """Build grounded FieldEvidence and document-level review_status for a contract or act."""
     error_fields = {d.field for d in validation.discrepancies if d.severity == "error"}
@@ -335,6 +338,8 @@ def build_contract_evidence(
 
     critical = ("document_number", "document_date", "currency", "total_amount")
     doc_status = _aggregate_doc_review_status(validation, evidence, critical)
+    if doc_status == "auto_accepted" and (window_truncated or bool(unread_scanned_pages)):
+        doc_status = "needs_review"
     return evidence, doc_status
 
 
@@ -342,6 +347,9 @@ def build_invoice_evidence(
     invoice: Invoice,
     parsed: ParsedDocument,
     validation: DiscrepancyReport,
+    *,
+    window_truncated: bool = False,
+    unread_scanned_pages: list[int] | None = None,
 ) -> tuple[dict[str, FieldEvidence], ReviewStatus]:
     """Build grounded FieldEvidence and document-level review_status for an Invoice."""
     error_fields = {d.field for d in validation.discrepancies if d.severity == "error"}
@@ -410,4 +418,6 @@ def build_invoice_evidence(
 
     critical = ("invoice_number", "invoice_date", "currency", "total_amount")
     doc_status = _aggregate_doc_review_status(validation, evidence, critical)
+    if doc_status == "auto_accepted" and (window_truncated or bool(unread_scanned_pages)):
+        doc_status = "needs_review"
     return evidence, doc_status

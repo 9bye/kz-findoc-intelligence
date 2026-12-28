@@ -157,6 +157,9 @@ class InvoicePipeline:
             redactions = mask_result.redactions
             pii_counts = mask_result.counts
 
+        ocr_done = set(parsed.ocr_pages)
+        unread_scanned = [p for p in parsed.scanned_page_numbers if p not in ocr_done]
+
         if route.document_type in ("contract", "act"):
             try:
                 contract_res = self.extractor.extract_contract_act(
@@ -187,6 +190,8 @@ class InvoicePipeline:
                 parsed,
                 validation,
                 reconcile_meta=rec_meta,
+                window_truncated=windowed.was_truncated,
+                unread_scanned_pages=unread_scanned,
             )
             return PipelineResult(
                 status="processed",
@@ -223,7 +228,11 @@ class InvoicePipeline:
             seen_hashes=seen_hashes,
         )
         evidence, review_status = build_invoice_evidence(
-            extraction.invoice, parsed, validation
+            extraction.invoice,
+            parsed,
+            validation,
+            window_truncated=windowed.was_truncated,
+            unread_scanned_pages=unread_scanned,
         )
         return PipelineResult(
             status="processed",
