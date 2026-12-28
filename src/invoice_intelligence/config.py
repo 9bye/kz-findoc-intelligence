@@ -47,6 +47,7 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://postgres:postgres@localhost:5432/invoice_intelligence"
     )
     max_upload_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
+    max_upload_pages: int = Field(default=30, ge=1, le=500)
 
     # Phase 4/5: optional local ONNX OCR fallback (install extra: ocr, ocr-dml, or ocr-cuda)
     ocr_enabled: bool = False
@@ -61,7 +62,14 @@ class Settings(BaseSettings):
     rag_enabled: bool = True
     ollama_embed_model: str = DEFAULT_OLLAMA_EMBED_MODEL
     openai_embed_model: str = "text-embedding-3-small"
+    openai_embed_dimensions: int | None = Field(default=None, ge=64, le=4096)
     rag_embed_dim: int = Field(default=DEFAULT_RAG_EMBED_DIM, ge=64, le=4096)
     rag_chunk_size: int = Field(default=1000, ge=200, le=4000)
     rag_chunk_overlap: int = Field(default=180, ge=0, le=1000)
     rag_top_k: int = Field(default=5, ge=1, le=20)
+
+    # Phase 8: public demo & production API hardening
+    rate_limit_enabled: bool = False
+    rate_limit_uploads_per_hour: int = Field(default=10, ge=1, le=1000)
+    rate_limit_qa_per_hour: int = Field(default=30, ge=1, le=5000)
+    cors_origins: str = ""

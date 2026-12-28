@@ -1,0 +1,137 @@
+name: Build ARM64 & Deploy OCI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Optional existing image tag to deploy/rollback (defaults to commit SHA)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Run pytest
+        run: uv run pytest -q
+
+  build-arm64:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      image_name: ${{ steps.meta.outputs.image_name }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve lowercase image name
+        id: meta
+        run: |
+          IMAGE_NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          IMAGE_TAG="${{ inputs.image_tag || github.sha }}"
+          echo "image_name=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        if: inputs.image_tag == ''
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        if: inputs.image_tag == ''
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push linux/arm64 image
+        if: inputs.image_tag == ''
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          build-args: |
+            INSTALL_EXTRAS=--extra ocr --extra ui
+          tags: |
+            ${{ steps.meta.outputs.image_name }}:latest
+            ${{ steps.meta.outputs.image_name }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-oci:
+    needs: build-arm64
+    runs-on: ubuntu-latest
+    if: vars.OCI_DEPLOY_ENABLED == 'true'
+    steps:
+      - name: Deploy over SSH with healthcheck rollback
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+          TARGET_IMAGE: ${{ needs.build-arm64.outputs.image_name }}:${{ needs.build-arm64.outputs.image_tag }}
+          DEPLOY_DIR: ${{ vars.OCI_DEPLOY_DIR || '~/app' }}
+        run: |
+          set -euo pipefail
+          install -m 600 /dev/null /tmp/oci_key
+          printf '%s\n' "$OCI_SSH_KEY" > /tmp/oci_key
+          ssh -i /tmp/oci_key -o StrictHostKeyChecking=accept-new "${OCI_USER}@${OCI_HOST}" \
+            "TARGET_IMAGE='${TARGET_IMAGE}' DEPLOY_DIR='${DEPLOY_DIR}' bash -s" <<'EOF'
+          set -euo pipefail
+          cd "$DEPLOY_DIR"
+          git fetch origin main
+          git checkout main
+          git pull --ff-only origin main
+
+          PREV_IMAGE="$(grep -E '^APP_IMAGE=' .env.prod | head -n1 | cut -d= -f2- || true)"
+          if grep -qE '^APP_IMAGE=' .env.prod; then
+            sed -i "s|^APP_IMAGE=.*|APP_IMAGE=${TARGET_IMAGE}|" .env.prod
+          else
+            printf '\nAPP_IMAGE=%s\n' "$TARGET_IMAGE" >> .env.prod
+          fi
+
+          docker compose --env-file .env.prod -f docker-compose.prod.yml pull api ui
+          docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
+
+          HEALTH_OK=0
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              HEALTH_OK=1
+              break
+            fi
+            sleep 3
+          done
+
+          if [ "$HEALTH_OK" -ne 1 ]; then
+            echo "Healthcheck failed for ${TARGET_IMAGE}; rolling back."
+            if [ -n "$PREV_IMAGE" ]; then
+              sed -i "s|^APP_IMAGE=.*|APP_IMAGE=${PREV_IMAGE}|" .env.prod
+              docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
+            fi
+            exit 1
+          fi
+          echo "Deployed ${TARGET_IMAGE} successfully."
+          EOF
+          rm -f /tmp/oci_key

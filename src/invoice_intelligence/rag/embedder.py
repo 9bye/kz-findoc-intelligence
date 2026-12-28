@@ -97,12 +97,14 @@ class OpenAIEmbeddingProvider:
         base_url: str = "https://api.openai.com/v1",
         api_key: str,
         model: str = "text-embedding-3-small",
+        dimensions: int | None = None,
         timeout: float = 60.0,
         batch_size: int = 32,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._model = model
+        self._dimensions = dimensions
         self._timeout = timeout
         self._batch_size = max(1, batch_size)
 
@@ -117,10 +119,13 @@ class OpenAIEmbeddingProvider:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), self._batch_size):
             batch = texts[start : start + self._batch_size]
+            body: dict[str, object] = {"model": self._model, "input": batch}
+            if self._dimensions is not None:
+                body["dimensions"] = self._dimensions
             resp = httpx.post(
                 f"{self._base_url}/embeddings",
                 headers=headers,
-                json={"model": self._model, "input": batch},
+                json=body,
                 timeout=self._timeout,
             )
             resp.raise_for_status()
@@ -135,10 +140,14 @@ class OpenAIEmbeddingProvider:
 def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
     """Select local Ollama or OpenAI-compatible embedding provider from Settings."""
     if settings.llm_provider == "openai":
+        dims = settings.openai_embed_dimensions
+        if dims is None and settings.openai_embed_model.startswith("text-embedding-3-"):
+            dims = settings.rag_embed_dim
         return OpenAIEmbeddingProvider(
             base_url=settings.openai_base_url,
             api_key=settings.openai_api_key,
             model=settings.openai_embed_model,
+            dimensions=dims,
             timeout=float(max(60, settings.api_timeout)),
         )
     return OllamaEmbeddingProvider(

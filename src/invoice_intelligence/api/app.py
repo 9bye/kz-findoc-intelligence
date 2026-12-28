@@ -17,8 +17,10 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from invoice_intelligence.api.rate_limit import SlidingWindowRateLimiter, extract_client_ip
 from invoice_intelligence.api.schemas import (
     ContractQARequest,
     DocumentChunksListResponse,
@@ -314,6 +316,7 @@ def create_app(
         app.state.embedder = runtime_embedder
         app.state.qa_engine = runtime_qa_engine
         app.state.repository = DocumentRepository()
+        app.state.rate_limiter = SlidingWindowRateLimiter()
         app.state.engine = engine
         app.state.session_factory = session_factory
         if auto_create_tables:
@@ -334,6 +337,18 @@ def create_app(
         ),
         lifespan=lifespan,
     )
+
+    cors_list = [
+        origin.strip() for origin in runtime_settings.cors_origins.split(",") if origin.strip()
+    ]
+    if cors_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_list,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+            allow_headers=["*"],
+        )
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -381,6 +396,20 @@ def create_app(
         repo: DocumentRepository = request.app.state.repository
         session_factory = request.app.state.session_factory
 
+        if cfg.rate_limit_enabled:
+            limiter: SlidingWindowRateLimiter = request.app.state.rate_limiter
+            allowed, retry_after = limiter.check(
+                "upload",
+                extract_client_ip(request),
+                cfg.rate_limit_uploads_per_hour,
+            )
+            if not allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Upload rate limit exceeded. Please try again later.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
         raw_bytes = await file.read()
         if not raw_bytes:
             raise HTTPException(
@@ -410,6 +439,12 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=_ERR_INVALID_PDF,
             ) from exc
+
+        if parsed.page_count > cfg.max_upload_pages:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"PDF exceeds maximum page count of {cfg.max_upload_pages} pages.",
+            )
 
         active_ocr = request.app.state.pipeline.ocr_engine
         needs_scan_only = parsed.is_scanned_likely and active_ocr is None
@@ -647,10 +682,25 @@ def create_app(
         document_id: str,
         payload: ContractQARequest,
     ) -> ContractQAResponse:
+        cfg: Settings = request.app.state.settings
         repo: DocumentRepository = request.app.state.repository
         session_factory = request.app.state.session_factory
         embedder: EmbeddingProvider | None = request.app.state.embedder
         qa_engine: ContractQAEngine = request.app.state.qa_engine
+
+        if cfg.rate_limit_enabled:
+            limiter: SlidingWindowRateLimiter = request.app.state.rate_limiter
+            allowed, retry_after = limiter.check(
+                "qa",
+                extract_client_ip(request),
+                cfg.rate_limit_qa_per_hour,
+            )
+            if not allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Q&A rate limit exceeded. Please try again later.",
+                    headers={"Retry-After": str(retry_after)},
+                )
 
         question = payload.question.strip()
         async with session_factory() as session:
