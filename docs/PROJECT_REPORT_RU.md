@@ -1,5 +1,6 @@
 # Automated Invoice & Contract Intelligence Engine — технический обзор проекта
 
+> **Актуальность:** основной текст документа фиксирует исторический срез **`v1.0.1-hygiene-core`**. В релизе `v1.4.0` интерфейс Streamlit (`src/invoice_intelligence/ui/`) удалён и заменён на Next.js 16 (`web/`, Vercel Services); к релизу `v1.9.0` добавлены трёязычный интерфейс (RU/KK/EN), лендинг `/`, рабочая панель `/workspace`, `GET /ready`, SQL-агрегаты `/metrics/summary`, проверка реквизитов сторон, поиск бизнес-дубликатов и проверка ставок НДС по датам.
 > **Срез репозитория:** ветка `feat/v1.4-cleanup-hardening` (подготовка релиза **`v1.4.0`**, базовый тег `v1.3.3-ui-contract-polish` / `6d9e2b4`, 28.12.2026).
 > **Живое демо:** [kz-findoc-intelligence.vercel.app](https://kz-findoc-intelligence.vercel.app) (Vercel Services + Neon Postgres `pgvector` + Gemini API).
 > **Автор:** Rauan Togyzbai · [github.com/9bye/kz-findoc-intelligence](https://github.com/9bye/kz-findoc-intelligence)

@@ -14,6 +14,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from invoice_intelligence import __version__
 from invoice_intelligence.api.app import create_app
 from invoice_intelligence.config import Settings
 from invoice_intelligence.extractor import LLMExtractor
@@ -396,7 +397,7 @@ def test_rag_api_end_to_end_reprocess_and_graceful_degradation(tmp_path: Path) -
 
     try:
         with TestClient(app) as client:
-            assert app.version == "1.0.0"
+            assert app.version == __version__
 
             up = client.post(
                 "/documents?sync=true",

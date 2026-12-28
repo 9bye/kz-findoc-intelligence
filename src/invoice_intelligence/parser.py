@@ -216,11 +216,21 @@ def apply_ocr_to_parsed(
     )
 
 
+class PdfPageLimitError(ValueError):
+    """Raised when a PDF exceeds the configured maximum page count before text extraction."""
+
+    def __init__(self, page_count: int, max_pages: int) -> None:
+        self.page_count = page_count
+        self.max_pages = max_pages
+        super().__init__(f"PDF has {page_count} pages, exceeding maximum {max_pages}.")
+
+
 def parse_pdf(
     source: Path | bytes,
     filename: str | None = None,
     min_chars_per_page: int = 30,
     ocr_engine: _BasicOcrEngine | None = None,
+    max_pages: int | None = None,
 ) -> ParsedDocument:
     """Extract text layer page-by-page from a PDF, applying OCR to scanned or garbled pages."""
     if isinstance(source, Path):
@@ -232,6 +242,9 @@ def parse_pdf(
 
     digest = hashlib.sha256(raw_bytes).hexdigest()
     reader = PdfReader(BytesIO(raw_bytes))
+    page_total = len(reader.pages)
+    if max_pages is not None and page_total > max_pages:
+        raise PdfPageLimitError(page_total, max_pages)
 
     pages: list[ParsedPage] = []
     for idx, page in enumerate(reader.pages, start=1):

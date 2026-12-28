@@ -261,7 +261,9 @@ def test_evidence_downgrades_auto_accepted_on_truncation_or_unread_scans() -> No
     inv = _sample_invoice()
     text = (
         f"Счет {inv.invoice_number} от {inv.invoice_date.isoformat()} "
-        f"Итого {inv.total_amount} {inv.currency} БИН {inv.supplier.bin_iin} НДС {inv.vat_amount}"
+        f"Итого {inv.total_amount} {inv.currency} НДС {inv.vat_amount} "
+        f"Поставщик БИН {inv.supplier.bin_iin} IBAN {inv.supplier.iban} "
+        f"Покупатель БИН {inv.buyer.bin_iin} IBAN {inv.buyer.iban}"
     )
     parsed = ParsedDocument(
         filename="trunc.pdf",

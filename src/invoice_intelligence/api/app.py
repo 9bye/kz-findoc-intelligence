@@ -21,6 +21,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from invoice_intelligence import __version__
 from invoice_intelligence.api.rate_limit import DatabaseRateLimiter, extract_client_ip
 from invoice_intelligence.api.schemas import (
     ContractQARequest,
@@ -49,7 +50,12 @@ from invoice_intelligence.db.session import (
     init_db,
 )
 from invoice_intelligence.extractor import LLMExtractor
-from invoice_intelligence.parser import ParsedDocument, apply_ocr_to_parsed, parse_pdf
+from invoice_intelligence.parser import (
+    ParsedDocument,
+    PdfPageLimitError,
+    apply_ocr_to_parsed,
+    parse_pdf,
+)
 from invoice_intelligence.pipeline import InvoicePipeline
 from invoice_intelligence.rag import (
     ContractQAEngine,
@@ -247,6 +253,42 @@ async def _process_and_persist(
     safe_error: str | None = _ERR_EXTRACTION_FAILED if result.status == "failed" else None
     try:
         async with session_factory() as session:
+            if (
+                result.status == "processed"
+                and result.extraction is not None
+                and result.validation is not None
+            ):
+                inv = result.extraction.invoice
+                dup = await repo.find_business_duplicate_invoice(
+                    session,
+                    exclude_doc_id=doc_id,
+                    supplier_bin_iin=inv.supplier.bin_iin,
+                    invoice_number=inv.invoice_number,
+                    invoice_date=inv.invoice_date,
+                )
+                if dup is not None:
+                    has_dup = any(
+                        d.code == "DUPLICATE_DOCUMENT" for d in result.validation.discrepancies
+                    )
+                    if not has_dup:
+                        result.validation.discrepancies.append(
+                            Discrepancy(
+                                code="DUPLICATE_DOCUMENT",
+                                severity="warning",
+                                field="invoice_number",
+                                message=(
+                                    "Invoice with identical supplier BIN, number, and date "
+                                    f"already exists ({dup.id[:8]} / {dup.filename})"
+                                ),
+                                expected="unique (supplier_bin_iin, invoice_number, invoice_date)",
+                                actual=(
+                                    f"{inv.supplier.bin_iin} / {inv.invoice_number} / "
+                                    f"{inv.invoice_date}"
+                                ),
+                            )
+                        )
+                    if result.review_status == "auto_accepted":
+                        result.review_status = "needs_review"
             saved = await repo.save_pipeline_result(
                 session,
                 doc_id,
@@ -358,7 +400,7 @@ def create_app(
 
     app = FastAPI(
         title="Automated Invoice & Contract Intelligence Engine",
-        version="1.0.0",
+        version=__version__,
         description=(
             "Async PDF invoice processing API for Kazakhstan FinTech: "
             "pypdf parsing, prompt-injection guardrails, PII masking, "
@@ -680,16 +722,22 @@ def create_app(
                     headers={"Retry-After": str(retry_after)},
                 )
 
-        raw_bytes = await file.read()
+        chunks_buf = bytearray()
+        while True:
+            chunk = await file.read(65536)
+            if not chunk:
+                break
+            if len(chunks_buf) + len(chunk) > cfg.max_upload_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"File exceeds maximum size of {cfg.max_upload_bytes} bytes.",
+                )
+            chunks_buf.extend(chunk)
+        raw_bytes = bytes(chunks_buf)
         if not raw_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Uploaded file is empty.",
-            )
-        if len(raw_bytes) > cfg.max_upload_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File exceeds maximum size of {cfg.max_upload_bytes} bytes.",
             )
         if not raw_bytes.lstrip().startswith(b"%PDF"):
             raise HTTPException(
@@ -701,8 +749,21 @@ def create_app(
         # Parse fast pypdf text layer ONLY before SHA-256 idempotency check (zero blocking OCR).
         try:
             parsed = await anyio.to_thread.run_sync(
-                lambda: parse_pdf(raw_bytes, filename=filename, ocr_engine=None)
+                lambda: parse_pdf(
+                    raw_bytes,
+                    filename=filename,
+                    ocr_engine=None,
+                    max_pages=cfg.max_upload_pages,
+                )
             )
+        except PdfPageLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"PDF has {exc.page_count} pages, exceeding maximum "
+                    f"{cfg.max_upload_pages} pages."
+                ),
+            ) from exc
         except Exception as exc:
             logger.warning("PDF parse failed error_type=%s", type(exc).__name__)
             raise HTTPException(
@@ -1023,22 +1084,24 @@ def create_app(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Document has no indexed chunks for Q&A.",
                 )
-
-            query_embedding: list[float] | None = None
             has_any_emb = any(row.embedding_json is not None for row in chunk_rows)
-            if has_any_emb and embedder is not None:
-                try:
-                    q_vecs = await anyio.to_thread.run_sync(embedder.embed_texts, [question])
-                    if q_vecs:
-                        query_embedding = q_vecs[0]
-                except Exception as emb_exc:
-                    logger.warning(
-                        "QA query embedding failed document_id=%s error_type=%s",
-                        document_id,
-                        type(emb_exc).__name__,
-                    )
-                    query_embedding = None
 
+        # Release DB connection before calling the external embedding provider.
+        query_embedding: list[float] | None = None
+        if has_any_emb and embedder is not None:
+            try:
+                q_vecs = await anyio.to_thread.run_sync(embedder.embed_texts, [question])
+                if q_vecs:
+                    query_embedding = q_vecs[0]
+            except Exception as emb_exc:
+                logger.warning(
+                    "QA query embedding failed document_id=%s error_type=%s",
+                    document_id,
+                    type(emb_exc).__name__,
+                )
+                query_embedding = None
+
+        async with session_factory() as session:
             retrieved, mode = await repo.retrieve_chunks_for_qa(
                 session,
                 document_id,

@@ -12,10 +12,10 @@ from invoice_intelligence.validator import InvoiceValidator
 def _valid_invoice(**overrides) -> Invoice:
     rng = random.Random(101)
     base = {
-        "invoice_number": "ЭСФ-2026-0100",
-        "invoice_date": date(2026, 6, 15),
-        "delivery_date": date(2026, 6, 14),
-        "due_date": date(2026, 6, 30),
+        "invoice_number": "ЭСФ-2025-0100",
+        "invoice_date": date(2025, 6, 15),
+        "delivery_date": date(2025, 6, 14),
+        "due_date": date(2025, 6, 30),
         "currency": "KZT",
         "supplier": Party(
             name="ТОО Поставщик",
@@ -93,8 +93,8 @@ def test_math_and_vat_rules() -> None:
 def test_date_order_rules() -> None:
     validator = InvoiceValidator()
     bad_dates = _valid_invoice(
-        delivery_date=date(2026, 6, 20),
-        due_date=date(2026, 6, 10),
+        delivery_date=date(2025, 6, 20),
+        due_date=date(2025, 6, 10),
     )
     report = validator.validate(bad_dates)
     assert report.is_valid is False
@@ -217,16 +217,25 @@ def test_kz_2026_vat_rates_16_10_5() -> None:
     validator = InvoiceValidator()
 
     std16 = _valid_invoice(
+        invoice_date=date(2026, 6, 15),
+        delivery_date=date(2026, 6, 14),
+        due_date=date(2026, 6, 30),
         subtotal=Decimal("100000.00"),
         vat_mode="standard_16",
         vat_amount=Decimal("16000.00"),
         total_amount=Decimal("116000.00"),
     )
     assert validator.validate(std16).is_valid is True
+    assert not any(
+        d.code == "VAT_RATE_DATE_MISMATCH" for d in validator.validate(std16).discrepancies
+    )
     bad_std16 = std16.model_copy(update={"vat_amount": Decimal("12000.00")})
     assert "VAT_MISMATCH" in {d.code for d in validator.validate(bad_std16).discrepancies}
 
     std10 = _valid_invoice(
+        invoice_date=date(2026, 6, 15),
+        delivery_date=date(2026, 6, 14),
+        due_date=date(2026, 6, 30),
         subtotal=Decimal("100000.00"),
         vat_mode="standard_10",
         vat_amount=Decimal("10000.00"),
@@ -235,6 +244,9 @@ def test_kz_2026_vat_rates_16_10_5() -> None:
     assert validator.validate(std10).is_valid is True
 
     inc10 = _valid_invoice(
+        invoice_date=date(2026, 6, 15),
+        delivery_date=date(2026, 6, 14),
+        due_date=date(2026, 6, 30),
         line_items=[
             LineItem(
                 description="Периодическое издание",
@@ -251,6 +263,9 @@ def test_kz_2026_vat_rates_16_10_5() -> None:
     assert validator.validate(inc10).is_valid is True
 
     std5 = _valid_invoice(
+        invoice_date=date(2026, 6, 15),
+        delivery_date=date(2026, 6, 14),
+        due_date=date(2026, 6, 30),
         subtotal=Decimal("100000.00"),
         vat_mode="standard_5",
         vat_amount=Decimal("5000.00"),
@@ -259,6 +274,9 @@ def test_kz_2026_vat_rates_16_10_5() -> None:
     assert validator.validate(std5).is_valid is True
 
     inc5 = _valid_invoice(
+        invoice_date=date(2026, 6, 15),
+        delivery_date=date(2026, 6, 14),
+        due_date=date(2026, 6, 30),
         line_items=[
             LineItem(
                 description="Лекарственное средство",

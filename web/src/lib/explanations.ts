@@ -561,11 +561,42 @@ export function explainDiscrepancy(
       };
     }
 
+    case "VAT_RATE_DATE_MISMATCH": {
+      const actualRate = item.actual ?? "—";
+      const expectedRate = item.expected ?? "—";
+      if (locale === "ru") {
+        return {
+          title: "Ставка НДС может не соответствовать дате документа",
+          summary: `Указан режим «${actualRate}». Для этой даты по Налоговому кодексу РК обычно ожидается: ${expectedRate}.`,
+          action: "Проверьте дату оборота/выписки и возможный переходный период перед оплатой.",
+          severity: "warning",
+          technicalRef,
+        };
+      }
+      if (locale === "kk") {
+        return {
+          title: "ҚҚС мөлшерлемесі құжат күніне сәйкес келмеуі мүмкін",
+          summary: `Көрсетілген режим: «${actualRate}». ҚР Салық кодексі бойынша бұл күнге әдетте күтіледі: ${expectedRate}.`,
+          action: "Төлем алдында айналым/жазылу күнін және өтпелі кезеңді тексеріңіз.",
+          severity: "warning",
+          technicalRef,
+        };
+      }
+      return {
+        title: "VAT rate may not match document date",
+        summary: `Extracted VAT mode is '${actualRate}'. Under the Kazakhstan Tax Code, this date typically expects: ${expectedRate}.`,
+        action: "Verify the turnover/invoice date and any transitional rules before approving payment.",
+        severity: "warning",
+        technicalRef,
+      };
+    }
+
     case "DUPLICATE_DOCUMENT":
       if (locale === "ru") {
         return {
           title: "Обнаружен дубликат документа",
-          summary: "Точно такой же PDF-файл уже загружался и обрабатывался ранее.",
+          summary:
+            "В системе уже есть такой же PDF-файл либо счёт с тем же БИН поставщика, номером и датой.",
           action: "Проверьте существующие записи, чтобы избежать повторной оплаты.",
           severity,
           technicalRef,
@@ -574,7 +605,8 @@ export function explainDiscrepancy(
       if (locale === "kk") {
         return {
           title: "Құжаттың көшірмесі табылды",
-          summary: "Дәл осындай PDF файлы бұрын жүктелген және өңделген.",
+          summary:
+            "Жүйеде дәл осындай PDF файлы немесе сол жеткізуші БСН, нөмірі мен күні бар шот бұрын өңделген.",
           action: "Қайталап төлем жасамас үшін бар жазбаларды тексеріңіз.",
           severity,
           technicalRef,
@@ -582,7 +614,8 @@ export function explainDiscrepancy(
       }
       return {
         title: "Duplicate document detected",
-        summary: "An identical PDF with the exact same content was already processed earlier.",
+        summary:
+          "Either an identical PDF file or an invoice with the same supplier BIN, number, and date was already processed.",
         action: "Check existing records to avoid paying the same document twice.",
         severity,
         technicalRef,

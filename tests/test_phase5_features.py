@@ -12,6 +12,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 from alembic import command
+from invoice_intelligence import __version__
 from invoice_intelligence.api.app import create_app
 from invoice_intelligence.config import Settings
 from invoice_intelligence.eval_suite import (
@@ -318,7 +319,7 @@ async def test_api_non_blocking_ocr_and_versioned_force_reprocess(tmp_path: Path
                 assert [r["run_version"] for r in runs] == [1, 2]
                 assert [r["is_current"] for r in runs] == [False, True]
                 assert runs[1]["ocr_engine"] == "fake_ocr"
-                assert runs[1]["pipeline_version"] == "0.8.1"
+                assert runs[1]["pipeline_version"] == __version__
 
 
 def test_reconciler_prefix_strip_ocr_date_boundary_and_ungrounded_date() -> None:

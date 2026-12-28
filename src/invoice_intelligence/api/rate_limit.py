@@ -7,7 +7,7 @@ from threading import Lock
 from time import monotonic
 
 from fastapi import Request
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from invoice_intelligence.db.models import RateLimitEventRecord
@@ -84,6 +84,11 @@ class DatabaseRateLimiter:
         safe_bucket = bucket[:32]
 
         async with session_factory() as session:
+            if session.bind is not None and session.bind.dialect.name == "postgresql":
+                await session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                    {"lock_key": f"rl:{safe_bucket}:{safe_key}"},
+                )
             await session.execute(
                 delete(RateLimitEventRecord).where(
                     RateLimitEventRecord.bucket == safe_bucket,
