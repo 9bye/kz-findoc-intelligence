@@ -263,8 +263,14 @@ export default function HomePage() {
 
     if (sortMode === "action") {
       filtered.sort((a, b) => {
-        const pa = STATUS_PRIORITY[a.status] ?? 9;
-        const pb = STATUS_PRIORITY[b.status] ?? 9;
+        const pa =
+          a.status === "processed" && a.is_valid === false && !a.human_review_decision
+            ? 4.5
+            : (STATUS_PRIORITY[a.status] ?? 9);
+        const pb =
+          b.status === "processed" && b.is_valid === false && !b.human_review_decision
+            ? 4.5
+            : (STATUS_PRIORITY[b.status] ?? 9);
         if (pa !== pb) return pa - pb;
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
@@ -282,7 +288,7 @@ export default function HomePage() {
 
   function handleTabChange(tab: InspectorTab) {
     setActiveTab(tab);
-    syncUrl(selectedId, tab);
+    syncUrl(selectedIdRef.current, tab);
   }
 
   async function handleUpload(file: File | null) {
@@ -333,8 +339,10 @@ export default function HomePage() {
 
   const actionableCount = useMemo(
     () =>
-      docs.filter((d) =>
-        ["failed", "quarantined", "processing", "scanned_needs_ocr"].includes(d.status),
+      docs.filter(
+        (d) =>
+          ["failed", "quarantined", "processing", "scanned_needs_ocr"].includes(d.status) ||
+          (d.status === "processed" && d.is_valid === false && !d.human_review_decision),
       ).length,
     [docs],
   );
@@ -611,6 +619,10 @@ export default function HomePage() {
                 {displayedDocs.map((item) => {
                   const active = selectedId === item.document_id;
                   const needsBadge = item.status !== "processed";
+                  const hasUnreviewedDiscrepancy =
+                    item.status === "processed" &&
+                    item.is_valid === false &&
+                    !item.human_review_decision;
                   return (
                     <li key={item.document_id}>
                       <button
@@ -641,9 +653,12 @@ export default function HomePage() {
                             </span>
                           ) : null}
                         </div>
-                        {(needsBadge || item.human_review_decision) && (
+                        {(needsBadge || hasUnreviewedDiscrepancy || item.human_review_decision) && (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             {needsBadge ? <StatusBadge value={item.status} /> : null}
+                            {hasUnreviewedDiscrepancy ? (
+                              <StatusBadge value="discrepancy" />
+                            ) : null}
                             {item.human_review_decision ? (
                               <StatusBadge value={item.human_review_decision} prefix="Audit:" />
                             ) : null}

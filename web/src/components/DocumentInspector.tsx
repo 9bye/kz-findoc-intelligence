@@ -39,6 +39,18 @@ function formatMoney(value: unknown, currency?: unknown): string {
   return currency ? `${spaced} ${String(currency)}` : spaced;
 }
 
+function formatVatMode(raw: unknown): string {
+  if (raw === null || raw === undefined || raw === "") return "—";
+  const key = String(raw).toLowerCase();
+  const labels: Record<string, string> = {
+    standard_12: "Standard 12%",
+    included_12: "Included 12%",
+    zero_0: "0% VAT",
+    exempt: "Exempt",
+  };
+  return labels[key] ?? String(raw);
+}
+
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const dt = new Date(iso);
@@ -120,6 +132,13 @@ export function DocumentInspector({
 
   async function handleReviewSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (decision === "edited" && !totalOverride.trim()) {
+      setReviewMsg({
+        kind: "err",
+        text: "Enter an override total amount before saving an edited decision.",
+      });
+      return;
+    }
     setReviewBusy(true);
     setReviewMsg(null);
     try {
@@ -147,7 +166,10 @@ export function DocumentInspector({
 
   async function handleAsk(promptText?: string) {
     const q = (promptText ?? question).trim();
-    if (q.length < 2) return;
+    if (q.length < 3) {
+      setQaError("Enter at least 3 characters to ask a question.");
+      return;
+    }
     setQaBusy(true);
     setQaError(null);
     try {
@@ -182,7 +204,9 @@ export function DocumentInspector({
 
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <StatusBadge value={doc.status} />
-            {doc.review_status && doc.review_status !== "auto_accepted" ? (
+            {doc.status === "processed" &&
+            doc.review_status &&
+            doc.review_status !== "auto_accepted" ? (
               <StatusBadge value={doc.review_status} prefix="Gate:" />
             ) : null}
             {doc.human_review_decision ? (
@@ -271,14 +295,17 @@ export function DocumentInspector({
             )}
 
             {/* Guardrail Quarantine */}
-            {!doc.guardrail.is_safe && (
+            {doc.guardrail.is_safe === false && (
               <section
                 className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-ink)]"
                 role="alert"
               >
                 <div className="flex items-center gap-2 font-semibold">
                   <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span>Guardrail quarantine (risk: {doc.guardrail.risk_level})</span>
+                  <span>
+                    Guardrail quarantine
+                    {doc.guardrail.risk_level ? ` (risk: ${doc.guardrail.risk_level})` : ""}
+                  </span>
                 </div>
                 {doc.guardrail.findings.length > 0 ? (
                   <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[12px]">
@@ -336,13 +363,19 @@ export function DocumentInspector({
                   ) : null}
                 </div>
 
-                <dl className="grid grid-cols-2 border-b border-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
+                <dl className="grid grid-cols-2 border-b border-[var(--border)] sm:grid-cols-4">
                   {[
                     ["Document no.", String(extracted.invoice_number ?? extracted.document_number ?? "—"), true],
                     ["Date", String(extracted.invoice_date ?? extracted.document_date ?? "—"), true],
+                    ...(extracted.delivery_date
+                      ? [["Delivery date", String(extracted.delivery_date), true] as [string, string, boolean]]
+                      : []),
+                    ...(extracted.due_date
+                      ? [["Due date", String(extracted.due_date), true] as [string, string, boolean]]
+                      : []),
                     ["Currency", String(currency ?? "—"), true],
                     ["Subtotal", formatMoney(extracted.subtotal), true],
-                    ["VAT mode", String(extracted.vat_mode ?? "—"), false],
+                    ["VAT mode", formatVatMode(extracted.vat_mode), false],
                     ["VAT amount", formatMoney(extracted.vat_amount), true],
                   ].map(([label, val, isMono]) => (
                     <div key={String(label)} className="px-3 py-3 first:pl-0">
@@ -470,6 +503,11 @@ export function DocumentInspector({
                               p.{String(ev.source_page)}
                             </span>
                           ) : null}
+                          {ev.extraction_method ? (
+                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                              {String(ev.extraction_method)}
+                            </span>
+                          ) : null}
                         </div>
                         {ev.source_text ? (
                           <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-secondary)]">
@@ -477,7 +515,7 @@ export function DocumentInspector({
                           </p>
                         ) : null}
                       </div>
-                      <StatusBadge value={String(ev.status ?? "")} />
+                      <StatusBadge value={String(ev.review_status ?? ev.status ?? "")} />
                     </li>
                   ))}
                 </ul>
@@ -485,7 +523,7 @@ export function DocumentInspector({
             )}
 
             {/* Honest empty body when extracted is null and not failed/quarantined */}
-            {!doc.extracted && doc.guardrail.is_safe && !needsRetry && (
+            {!doc.extracted && doc.guardrail.is_safe !== false && !needsRetry && (
               <p className="text-[13px] text-[var(--ink-muted)]">
                 No structured financial record has been extracted for this document yet.
               </p>
@@ -512,6 +550,15 @@ export function DocumentInspector({
                     <span>{formatDateTime(doc.reviewed_at)}</span>
                   </div>
                   {doc.review_notes ? <p className="mt-1">{doc.review_notes}</p> : null}
+                  {doc.human_overrides && Object.keys(doc.human_overrides).length > 0 ? (
+                    <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-[var(--ink)]">
+                      {Object.entries(doc.human_overrides).map(([k, v]) => (
+                        <span key={k}>
+                          Override: {k} = {v === null || v === undefined ? "null" : String(v)}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               )}
 
@@ -584,7 +631,7 @@ export function DocumentInspector({
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="submit"
-                    disabled={reviewBusy}
+                    disabled={reviewBusy || doc.status === "pending" || doc.status === "processing"}
                     className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {reviewBusy ? "Saving…" : "Save audit decision"}

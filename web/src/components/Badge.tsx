@@ -27,6 +27,7 @@ const META: Record<string, { label: string; tone: Tone }> = {
   refused: { label: "Refused", tone: "warn" },
   failed: { label: "Failed", tone: "danger" },
   rejected: { label: "Rejected", tone: "danger" },
+  discrepancy: { label: "Discrepancy", tone: "danger" },
   pending: { label: "Pending", tone: "neutral" },
   missing: { label: "Missing", tone: "neutral" },
   invoice: { label: "Invoice", tone: "neutral" },
