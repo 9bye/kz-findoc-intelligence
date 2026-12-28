@@ -8,17 +8,9 @@ const TONE_CLASSES: Record<Tone, string> = {
   neutral: "bg-[var(--neutral-bg)] text-[var(--neutral-ink)] border-[var(--neutral-border)]",
 };
 
-const DOT_CLASSES: Record<Tone, string> = {
-  ok: "bg-[var(--ok-ink)]",
-  warn: "bg-[var(--warn-ink)]",
-  danger: "bg-[var(--danger-ink)]",
-  info: "bg-[var(--info-ink)]",
-  neutral: "bg-[var(--neutral-ink)]",
-};
-
 const META: Record<string, { label: string; tone: Tone }> = {
   processed: { label: "Processed", tone: "ok" },
-  auto_accepted: { label: "Auto-Accepted", tone: "ok" },
+  auto_accepted: { label: "Auto-accepted", tone: "ok" },
   approved: { label: "Approved", tone: "ok" },
   grounded: { label: "Grounded", tone: "ok" },
   valid: { label: "Valid", tone: "ok" },
@@ -26,13 +18,13 @@ const META: Record<string, { label: string; tone: Tone }> = {
   edited: { label: "Edited", tone: "info" },
   scanned_needs_ocr: { label: "Needs OCR", tone: "info" },
   processing: { label: "Processing", tone: "info" },
-  hybrid_pgvector: { label: "Hybrid pgvector", tone: "info" },
-  hybrid_sqlite: { label: "Hybrid Lexical", tone: "info" },
-  lexical_only: { label: "Lexical Only", tone: "neutral" },
-  needs_review: { label: "Needs Review", tone: "warn" },
+  hybrid_pgvector: { label: "Hybrid pgvector", tone: "neutral" },
+  hybrid_sqlite: { label: "Hybrid lexical", tone: "neutral" },
+  lexical_only: { label: "Lexical only", tone: "neutral" },
+  needs_review: { label: "Needs review", tone: "warn" },
   ambiguous: { label: "Ambiguous", tone: "warn" },
   quarantined: { label: "Quarantined", tone: "warn" },
-  refused: { label: "Refused (No Evidence)", tone: "warn" },
+  refused: { label: "Refused", tone: "warn" },
   failed: { label: "Failed", tone: "danger" },
   rejected: { label: "Rejected", tone: "danger" },
   pending: { label: "Pending", tone: "neutral" },
@@ -43,9 +35,8 @@ const META: Record<string, { label: string; tone: Tone }> = {
 };
 
 function formatFallback(raw: string): string {
-  return raw
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  const spaced = raw.replaceAll("_", " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 export function StatusBadge({
@@ -66,9 +57,8 @@ export function StatusBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE_CLASSES[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE_CLASSES[tone]}`}
     >
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASSES[tone]}`} aria-hidden />
       {prefix ? <span className="opacity-75">{prefix}</span> : null}
       <span>{text}</span>
     </span>

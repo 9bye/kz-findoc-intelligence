@@ -167,32 +167,53 @@ class ContractQAEngine:
     def _call_openai(self, system_prompt: str, user_prompt: str) -> _RawQAAnswer:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
         schema_json = json.dumps(_RawQAAnswer.model_json_schema(), ensure_ascii=False)
-        payload = {
-            "model": self.settings.openai_model,
-            "temperature": 0.0,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {
-                    "role": "system",
-                    "content": f"{system_prompt}\nJSON Schema:\n{schema_json}",
-                },
-                {"role": "user", "content": user_prompt},
-            ],
-        }
         headers = {"Authorization": f"Bearer {self.settings.effective_openai_api_key}"}
-        resp = httpx.post(
-            url,
-            headers=headers,
-            json=payload,
-            timeout=float(max(60, self.settings.api_timeout)),
-        )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"].strip()
-        if content.startswith("```"):
-            content = content.split("\n", 1)[1] if "\n" in content else content
-            if content.endswith("```"):
-                content = content.rsplit("```", 1)[0].strip()
-        return _RawQAAnswer.model_validate(json.loads(content))
+        candidates = self.settings.openai_model_candidates
+        last_exc: BaseException | None = None
+
+        for idx, candidate in enumerate(candidates):
+            payload = {
+                "model": candidate,
+                "temperature": 0.0,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": f"{system_prompt}\nJSON Schema:\n{schema_json}",
+                    },
+                    {"role": "user", "content": user_prompt},
+                ],
+            }
+            try:
+                resp = httpx.post(
+                    url,
+                    headers=headers,
+                    json=payload,
+                    timeout=float(max(60, self.settings.api_timeout)),
+                )
+                resp.raise_for_status()
+                self._model_name = candidate
+                content = resp.json()["choices"][0]["message"]["content"].strip()
+                if content.startswith("```"):
+                    content = content.split("\n", 1)[1] if "\n" in content else content
+                    if content.endswith("```"):
+                        content = content.rsplit("```", 1)[0].strip()
+                return _RawQAAnswer.model_validate(json.loads(content))
+            except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_exc = exc
+                is_failover = isinstance(
+                    exc, (httpx.TimeoutException, httpx.ConnectError)
+                ) or (
+                    isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in (404, 429)
+                    or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code >= 500)
+                )
+                if idx < len(candidates) - 1 and is_failover:
+                    continue
+                raise
+
+        assert last_exc is not None
+        raise last_exc
 
     def _invoke_llm(self, system_prompt: str, user_prompt: str) -> _RawQAAnswer:
         if self._llm_callable is not None:

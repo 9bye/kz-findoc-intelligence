@@ -493,17 +493,23 @@ def create_app(
         repo: DocumentRepository = request.app.state.repository
         session_factory = request.app.state.session_factory
 
-        # Fast-path idempotency by deterministic demo filename so repeated clicks
-        # never duplicate PDFs (ReportLab embeds CreationDate timestamps by default)
-        # or consume Gemini API quota.
+        # Fast-path idempotency by deterministic demo filename so healthy rows
+        # never duplicate PDFs or waste Gemini quota, while failed/stalled rows
+        # self-heal cleanly on retry.
+        _healthy_demo_statuses = ("processed", "quarantined")
         async with session_factory() as session:
             existing_rows, _ = await repo.list_documents(session, limit=200)
             by_filename = {row.filename: row for row in existing_rows}
 
-        missing_specs = [spec for spec in demo_specs if spec[0] not in by_filename]
+        specs_to_build = [
+            spec
+            for spec in demo_specs
+            if spec[0] not in by_filename
+            or by_filename[spec[0]].status not in _healthy_demo_statuses
+        ]
         pdfs = (
             await anyio.to_thread.run_sync(_build_demo_pdfs)
-            if missing_specs
+            if specs_to_build
             else []
         )
         pdf_by_name = {fname: raw for fname, _sc, raw in pdfs}
@@ -511,7 +517,7 @@ def create_app(
 
         for fname, scenario, _seed in demo_specs:
             existing = by_filename.get(fname)
-            if existing is not None:
+            if existing is not None and existing.status in _healthy_demo_statuses:
                 seeded.append(
                     {
                         "filename": fname,
@@ -527,6 +533,24 @@ def create_app(
             parsed = await anyio.to_thread.run_sync(
                 lambda b=raw_bytes, f=fname: parse_pdf(b, filename=f, ocr_engine=None)
             )
+            if existing is not None:
+                saved = await _process_and_persist(
+                    request.app,
+                    existing.id,
+                    parsed,
+                    raw_bytes=raw_bytes,
+                )
+                seeded.append(
+                    {
+                        "filename": fname,
+                        "scenario": scenario,
+                        "document_id": saved.id,
+                        "status": saved.status,
+                        "idempotent_replay": False,
+                    }
+                )
+                continue
+
             async with session_factory() as session:
                 record, created = await repo.create_or_get_by_sha256(
                     session,
