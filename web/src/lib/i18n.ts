@@ -179,6 +179,39 @@ export interface UiMessages {
     qaEmptyHint: string;
     quickQuestions: string[];
   };
+  landing: {
+    navPipeline: string;
+    navCompliance: string;
+    openWorkspace: string;
+    backToHome: string;
+    statusOnline: (model: string) => string;
+    statusOffline: string;
+    heroTitle: string;
+    heroLead: string;
+    primaryCta: string;
+    secondaryCta: string;
+    ledgerTitle: string;
+    ledgerLive: string;
+    viewAll: string;
+    loadingLedger: string;
+    emptyLedger: string;
+    openPanelCta: string;
+    statDocs: string;
+    statAvgTime: string;
+    statModel: string;
+    pipelineHeading: string;
+    pipelineSubheading: string;
+    pipelineStages: Array<{ num: string; title: string; desc: string }>;
+    complianceHeading: string;
+    complianceChecks: Array<{ title: string; desc: string }>;
+    benchmarksHeading: string;
+    benchmarksSubheading: string;
+    benchmarks: Array<{ value: string; label: string; context: string }>;
+    closingTitle: string;
+    closingSubtitle: string;
+    closingCta: string;
+    footerNote: string;
+  };
 }
 
 function ruPluralIssues(n: number): string {
@@ -426,6 +459,106 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Упоминается ли в документе оплата криптовалютой?",
       ],
     },
+    landing: {
+      navPipeline: "Конвейер",
+      navCompliance: "Проверки и цифры",
+      openWorkspace: "Панель файлов",
+      backToHome: "На главную",
+      statusOnline: (model) => `Онлайн · ${model} · Neon pgvector`,
+      statusOffline: "Демо-режим · Neon pgvector",
+      heroTitle: "Аудит счетов и договоров Казахстана",
+      heroLead:
+        "ИИ извлекает реквизиты из PDF, а детерминированный код проверяет арифметику, НДС 2026 (16% / 12% / 5% / 10%), БИН/ИИН и IBAN. Никаких слепых догадок: защита от инъекций, маскировка ПДн и цитаты из текста.",
+      primaryCta: "Перейти к обработанным файлам",
+      secondaryCta: "GitHub",
+      ledgerTitle: "Текущие обработанные файлы",
+      ledgerLive: "живой реестр",
+      viewAll: "Открыть все",
+      loadingLedger: "Загрузка последних записей…",
+      emptyLedger: "В базе пока нет файлов. Откройте панель и загрузите первый PDF.",
+      openPanelCta: "Открыть панель обработки",
+      statDocs: "Документов",
+      statAvgTime: "Среднее время",
+      statModel: "Модель",
+      pipelineHeading: "Как проходит каждый PDF",
+      pipelineSubheading:
+        "Пять последовательных этапов отделяют вероятностное извлечение от строгой финансовой проверки.",
+      pipelineStages: [
+        {
+          num: "01",
+          title: "Приём и SHA-256",
+          desc: "Быстрый разбор текста, детектор сканов и битого OCR, атомарная защита от дубликатов.",
+        },
+        {
+          num: "02",
+          title: "Безопасность и ПДн",
+          desc: "Карантин prompt-injection до вызова модели и маскировка БИН/ИИН, IBAN, телефонов и email.",
+        },
+        {
+          num: "03",
+          title: "Маршрут и извлечение",
+          desc: "Определение типа (счёт, договор, акт) и строгий JSON через Gemini API или локальный Qwen3-4B.",
+        },
+        {
+          num: "04",
+          title: "Детерминированный аудит",
+          desc: "Проверка БИН/ИИН mod-11, KZ IBAN mod-97, арифметики строк, порядка дат и ставок НДС РК.",
+        },
+        {
+          num: "05",
+          title: "HITL и Hybrid RAG",
+          desc: "Человекочитаемые объяснения, история решений аудитора и вопросы по пунктам с проверкой цитат.",
+        },
+      ],
+      complianceHeading: "Что проверяет система",
+      complianceChecks: [
+        {
+          title: "НДС РК 2026+ (Закон № 214-VIII ЗРК)",
+          desc: "Стандартная ставка 16%, льготные 5% и 10%, а также историческая 12%, 0% и «Без НДС».",
+        },
+        {
+          title: "Официальные контрольные суммы",
+          desc: "Валидация 12-значных БИН/ИИН (mod-11) и 20-значных счетов KZ IBAN (ISO 13616 mod-97).",
+        },
+        {
+          title: "Арифметика и хронология",
+          desc: "Сверка «кол-во × цена = сумма», подытога, итога и порядка дат выписки, поставки и оплаты.",
+        },
+        {
+          title: "Контроль угроз и приватности",
+          desc: "Блокировка скрытых команд и обнуления сумм до обращения к ИИ, обратимое маскирование ПДн.",
+        },
+      ],
+      benchmarksHeading: "Подтверждённые показатели",
+      benchmarksSubheading: "Результаты из локальных отчётов, CI и слепых выборок репозитория.",
+      benchmarks: [
+        {
+          value: "99.2%",
+          label: "Точность полей Golden Set",
+          context: "50 PDF счетов РК, 16 из 17 полей — 100%",
+        },
+        {
+          value: "12/12",
+          label: "Hybrid RAG Recall@5 и цитирование",
+          context: "3 реальных RU+KK договора, 4/4 честных отказов",
+        },
+        {
+          value: "0.0%",
+          label: "Ложнопринятых ошибок (doc_FAR)",
+          context: "Слепая выборка Sample 4 (21 реальный PDF)",
+        },
+        {
+          value: "1.6 с",
+          label: "Латентность облачной экстракции",
+          context: "Gemini 3.5 Flash-Lite с автоматическим failover",
+        },
+      ],
+      closingTitle: "Готовы проверить документ?",
+      closingSubtitle:
+        "Откройте рабочую панель, чтобы просмотреть текущие обработанные файлы, разобрать расхождения или загрузить новый PDF до 4 МБ.",
+      closingCta: "Открыть панель документов",
+      footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+    },
   },
   kk: {
     topBar: {
@@ -646,6 +779,106 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Төлем мерзімі мен айыппұл/өсімпұл шарттары бар ма?",
         "Құжатта криптовалютамен төлеу туралы жазылған ба?",
       ],
+    },
+    landing: {
+      navPipeline: "Конвейер",
+      navCompliance: "Тексерулер мен сандар",
+      openWorkspace: "Файлдар панелі",
+      backToHome: "Басты бетке",
+      statusOnline: (model) => `Онлайн · ${model} · Neon pgvector`,
+      statusOffline: "Демо-режим · Neon pgvector",
+      heroTitle: "Қазақстан шоттары мен шарттарының аудиті",
+      heroLead:
+        "ЖИ PDF құжатынан деректемелерді шығарады, ал детерминирленген код арифметиканы, 2026 ҚҚС (16% / 12% / 5% / 10%), БСН/ЖСН және IBAN тексереді. Инъекциядан қорғау, ДҚ жасыру және мәтіннен дәйексөздер.",
+      primaryCta: "Өңделген файлдарға өту",
+      secondaryCta: "GitHub",
+      ledgerTitle: "Өңделген ағымдағы файлдар",
+      ledgerLive: "тірі тізілім",
+      viewAll: "Барлығын ашу",
+      loadingLedger: "Соңғы жазбалар жүктелуде…",
+      emptyLedger: "Дерекқорда әзірге файлдар жоқ. Панельді ашып, алғашқы PDF жүктеңіз.",
+      openPanelCta: "Өңдеу панелін ашу",
+      statDocs: "Құжаттар",
+      statAvgTime: "Орташа уақыт",
+      statModel: "Модель",
+      pipelineHeading: "Әрбір PDF қалай өтеді",
+      pipelineSubheading:
+        "Бес кезең ықтималдық шығаруды қатаң қаржылық тексеруден ажыратады.",
+      pipelineStages: [
+        {
+          num: "01",
+          title: "Қабылдау және SHA-256",
+          desc: "Мәтінді жылдам оқу, сканер мен ақаулы OCR анықтау, қайталамалардан қорғау.",
+        },
+        {
+          num: "02",
+          title: "Қауіпсіздік және ДҚ",
+          desc: "Модельге дейін prompt-injection карантині, БСН/ЖСН, IBAN, телефон мен email жасыру.",
+        },
+        {
+          num: "03",
+          title: "Бағыттау және шығару",
+          desc: "Түрін анықтау (шот, шарт, акт) және Gemini API не локальді Qwen3-4B арқылы JSON алу.",
+        },
+        {
+          num: "04",
+          title: "Детерминирленген аудит",
+          desc: "БСН/ЖСН mod-11, KZ IBAN mod-97, жол арифметикасы, күндер реті мен ҚҚС тексеруі.",
+        },
+        {
+          num: "05",
+          title: "HITL және Hybrid RAG",
+          desc: "Түсінікті қате сипаттамалары, аудитор шешімдері және дәйексөзбен жауап беретін Q&A.",
+        },
+      ],
+      complianceHeading: "Жүйе нені тексереді",
+      complianceChecks: [
+        {
+          title: "ҚР ҚҚС 2026+ (№ 214-VIII ЗРК Заңы)",
+          desc: "Стандартты 16%, жеңілдікті 5% және 10%, сондай-ақ тарихи 12%, 0% және «ҚҚС-сыз».",
+        },
+        {
+          title: "Ресми бақылау сандары",
+          desc: "12 таңбалы БСН/ЖСН (mod-11) және 20 таңбалы KZ IBAN (ISO 13616 mod-97) валидациясы.",
+        },
+        {
+          title: "Арифметика және мерзімдер",
+          desc: "«Саны × бағасы = сома», аралық/қорытынды сома және шот, жеткізу, төлем күндерін салыстыру.",
+        },
+        {
+          title: "Қауіпсіздік және құпиялылық",
+          desc: "Жасырын бұйрықтар мен соманы нөлдеуді ЖИ-ге жеткізбей бұғаттау, ДҚ қайтымды жасыру.",
+        },
+      ],
+      benchmarksHeading: "Расталған көрсеткіштер",
+      benchmarksSubheading: "Репозиторийдің локальді есептері, CI және соқыр тестілеу нәтижелері.",
+      benchmarks: [
+        {
+          value: "99.2%",
+          label: "Golden Set өрістер дәлдігі",
+          context: "50 ҚР PDF шот, 17 өрістің 16-сы — 100%",
+        },
+        {
+          value: "12/12",
+          label: "Hybrid RAG Recall@5 және дәйексөз",
+          context: "3 нақты RU+KK шарт, 4/4 адал бас тарту",
+        },
+        {
+          value: "0.0%",
+          label: "Қате автоқабылдау (doc_FAR)",
+          context: "Соқыр Sample 4 іріктемесі (21 нақты PDF)",
+        },
+        {
+          value: "1.6 с",
+          label: "Бұлттық шығару жылдамдығы",
+          context: "Автоматты failover бар Gemini 3.5 Flash-Lite",
+        },
+      ],
+      closingTitle: "Құжатты тексеруге дайынсыз ба?",
+      closingSubtitle:
+        "Ағымдағы өңделген файлдарды көру, сәйкессіздіктерді талдау немесе 4 МБ дейінгі жаңа PDF жүктеу үшін панельді ашыңыз.",
+      closingCta: "Құжаттар панелін ашу",
+      footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
     },
   },
   en: {
@@ -869,6 +1102,106 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Орындаушы қызмет көрсетуге қай күннен бастап кіріседі?",
         "Does this document mention Bitcoin or cryptocurrency payments?",
       ],
+    },
+    landing: {
+      navPipeline: "Pipeline",
+      navCompliance: "Checks & metrics",
+      openWorkspace: "Workspace",
+      backToHome: "Back to overview",
+      statusOnline: (model) => `Online · ${model} · Neon pgvector`,
+      statusOffline: "Demo mode · Neon pgvector",
+      heroTitle: "Kazakhstan invoice & contract audit",
+      heroLead:
+        "AI extracts structured fields from PDFs while deterministic code verifies arithmetic, 2026 KZ VAT (16% / 12% / 5% / 10%), BIN/IIN, and IBAN. Guardrailed against prompt injection, PII-masked, and citation-grounded.",
+      primaryCta: "Open processed files",
+      secondaryCta: "GitHub",
+      ledgerTitle: "Recent processed files",
+      ledgerLive: "live ledger",
+      viewAll: "View all",
+      loadingLedger: "Loading latest documents…",
+      emptyLedger: "No documents stored yet. Open the workspace to upload your first PDF.",
+      openPanelCta: "Open audit workspace",
+      statDocs: "Documents",
+      statAvgTime: "Avg latency",
+      statModel: "Model",
+      pipelineHeading: "How every PDF is processed",
+      pipelineSubheading:
+        "Five stages keep probabilistic extraction strictly separated from financial verification.",
+      pipelineStages: [
+        {
+          num: "01",
+          title: "Ingest & SHA-256",
+          desc: "Fast text-layer parse, scan and garbled-OCR detection, atomic duplicate protection.",
+        },
+        {
+          num: "02",
+          title: "Guardrail & PII",
+          desc: "Prompt-injection quarantine before the LLM plus BIN/IIN, IBAN, phone, and email redaction.",
+        },
+        {
+          num: "03",
+          title: "Route & extract",
+          desc: "Classify invoice, contract, or act and emit strict JSON via Gemini API or local Qwen3-4B.",
+        },
+        {
+          num: "04",
+          title: "Deterministic audit",
+          desc: "BIN/IIN mod-11, KZ IBAN mod-97, row math, date chronology, and KZ VAT rate checks.",
+        },
+        {
+          num: "05",
+          title: "HITL & Hybrid RAG",
+          desc: "Plain-language explanations, immutable audit trail, and citation-verified contract Q&A.",
+        },
+      ],
+      complianceHeading: "What the engine verifies",
+      complianceChecks: [
+        {
+          title: "KZ VAT 2026+ (Law No. 214-VIII ZRK)",
+          desc: "Standard 16%, reduced 5% and 10%, plus legacy 12%, 0%, and VAT-exempt invoices.",
+        },
+        {
+          title: "Official check digits",
+          desc: "12-digit KZ BIN/IIN mod-11 validation and 20-char KZ IBAN ISO 13616 mod-97 checksums.",
+        },
+        {
+          title: "Arithmetic & date order",
+          desc: "Row qty × price = total, subtotal, grand total, and issue/delivery/due date ordering.",
+        },
+        {
+          title: "Security & privacy gates",
+          desc: "Blocks hidden directives and zero-total tampering prior to AI calls, masks PII reversibly.",
+        },
+      ],
+      benchmarksHeading: "Measured benchmarks",
+      benchmarksSubheading: "Verified numbers from repository reports, CI, and blind lockbox runs.",
+      benchmarks: [
+        {
+          value: "99.2%",
+          label: "Golden Set field accuracy",
+          context: "50 KZ PDF invoices, 16 of 17 fields at 100%",
+        },
+        {
+          value: "12/12",
+          label: "Hybrid RAG Recall@5 & grounding",
+          context: "3 real RU+KK contracts, 4/4 honest refusals",
+        },
+        {
+          value: "0.0%",
+          label: "False acceptance rate (doc_FAR)",
+          context: "Blind Sample 4 lockbox (21 unseen real PDFs)",
+        },
+        {
+          value: "1.6 s",
+          label: "Cloud extraction latency",
+          context: "Gemini 3.5 Flash-Lite with automatic failover",
+        },
+      ],
+      closingTitle: "Ready to inspect a document?",
+      closingSubtitle:
+        "Open the workspace to review processed files, inspect discrepancies, or upload a new PDF up to 4 MB.",
+      closingCta: "Open document workspace",
+      footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
     },
   },
 };

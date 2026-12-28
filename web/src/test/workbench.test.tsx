@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import HomePage from "@/app/page";
+import LandingPage from "@/app/page";
+import { WorkbenchClient } from "@/components/WorkbenchClient";
 import { DocumentInspector } from "@/components/DocumentInspector";
 import { PipelineRibbon } from "@/components/PipelineRibbon";
 import type { DocumentDetail, DocumentSummary } from "@/lib/api";
@@ -132,6 +133,7 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/");
     localStorage.clear();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
@@ -202,7 +204,7 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     const doc2 = makeSummary({ document_id: "doc-2", filename: "second.pdf", is_valid: true });
     mockWorkbenchApi(fetchMock, doc1, doc2);
 
-    render(<HomePage />);
+    render(<WorkbenchClient />);
 
     await waitFor(() => {
       expect(screen.getByText("Расхождение")).toBeInTheDocument();
@@ -229,7 +231,7 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     const doc2 = makeSummary({ document_id: "doc-2", filename: "second.pdf", is_valid: true });
     mockWorkbenchApi(fetchMock, doc1, doc2);
 
-    render(<HomePage />);
+    render(<WorkbenchClient />);
 
     await waitFor(() => {
       expect(screen.getByPlaceholderText("Поиск документов")).toBeInTheDocument();
@@ -347,5 +349,34 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       />,
     );
     expect(screen.getByText("Отсканированный документ — нужен OCR")).toBeInTheDocument();
+  });
+
+  it("renders editorial landing page with live processed files links to /workspace and switches languages", async () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "KZ_INV_050.pdf", is_valid: false });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "KZ_INV_051.pdf", is_valid: true });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    render(<LandingPage />);
+
+    expect(
+      screen.getByRole("heading", { name: "Аудит счетов и договоров Казахстана" }),
+    ).toBeInTheDocument();
+    const cta = screen.getByRole("link", { name: "Перейти к обработанным файлам" });
+    expect(cta).toHaveAttribute("href", "/workspace");
+
+    await waitFor(() => {
+      const docLink = screen.getByRole("link", { name: /KZ_INV_050\.pdf/i });
+      expect(docLink).toHaveAttribute("href", "/workspace?doc=doc-1");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Қазақша" }));
+    expect(
+      screen.getByRole("heading", { name: "Қазақстан шоттары мен шарттарының аудиті" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(
+      screen.getByRole("heading", { name: "Kazakhstan invoice & contract audit" }),
+    ).toBeInTheDocument();
   });
 });

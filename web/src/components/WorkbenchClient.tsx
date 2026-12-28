@@ -1,0 +1,802 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileUp, Moon, RefreshCw, Search, ShieldCheck, Sun, X } from "lucide-react";
+import {
+  getDocumentDetail,
+  getHealth,
+  getMetricsSummary,
+  listDocuments,
+  uploadPdfDocument,
+  type DocumentDetail,
+  type DocumentSummary,
+  type HealthResponse,
+  type MetricsSummary,
+} from "@/lib/api";
+import { StatusBadge } from "@/components/Badge";
+import { DocumentInspector, type InspectorTab } from "@/components/DocumentInspector";
+import {
+  DEFAULT_LOCALE,
+  isLocale,
+  LOCALE_STORAGE_KEY,
+  MESSAGES,
+  type Locale,
+} from "@/lib/i18n";
+
+const LOCALE_OPTIONS: Array<{ id: Locale; short: string; label: string }> = [
+  { id: "kk", short: "KK", label: "Қазақша" },
+  { id: "ru", short: "RU", label: "Русский" },
+  { id: "en", short: "EN", label: "English" },
+];
+
+type SortMode = "action" | "newest";
+
+const STATUS_PRIORITY: Record<string, number> = {
+  failed: 0,
+  quarantined: 1,
+  processing: 2,
+  pending: 3,
+  scanned_needs_ocr: 4,
+  processed: 5,
+};
+
+function formatCompactMoney(amount: string | null, currency: string | null): string {
+  if (!amount) return "—";
+  const num = Number(String(amount).replace(/\s+/g, "").replace(",", "."));
+  if (!Number.isFinite(num)) return currency ? `${amount} ${currency}` : amount;
+  const formatted = num
+    .toLocaleString("en-US", { maximumFractionDigits: 2 })
+    .replace(/,/g, "\u00a0");
+  return currency ? `${formatted} ${currency}` : formatted;
+}
+
+function isValidTab(raw: string | null): raw is InspectorTab {
+  return raw === "audit" || raw === "review" || raw === "qa";
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
+export function WorkbenchClient() {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
+  const [docs, setDocs] = useState<DocumentSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<DocumentDetail | null>(null);
+  const [activeTab, setActiveTab] = useState<InspectorTab>("audit");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [sortMode, setSortMode] = useState<SortMode>("action");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [shieldOpen, setShieldOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const t = MESSAGES[locale];
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const urlInitializedRef = useRef(false);
+  const selectedIdRef = useRef<string | null>(null);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const refreshSeqRef = useRef(0);
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const detailSeqRef = useRef(0);
+
+  const selectIdState = useCallback((id: string | null) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+  }, []);
+
+  // Sync theme and language preferences from localStorage.
+  useEffect(() => {
+    const current = document.documentElement.dataset.theme;
+    setTheme(current === "dark" ? "dark" : "light");
+    try {
+      const savedLang = localStorage.getItem(LOCALE_STORAGE_KEY);
+      if (isLocale(savedLang)) {
+        setLocale(savedLang);
+        document.documentElement.lang = savedLang;
+      } else {
+        document.documentElement.lang = DEFAULT_LOCALE;
+      }
+    } catch {
+      document.documentElement.lang = DEFAULT_LOCALE;
+    }
+  }, []);
+
+  function changeLocale(next: Locale) {
+    setLocale(next);
+    document.documentElement.lang = next;
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage failure
+    }
+  }
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("kz-findoc-theme", next);
+    } catch {
+      // ignore storage failure
+    }
+  }
+
+  function syncUrl(docId: string | null, tab: InspectorTab) {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (docId) {
+      params.set("doc", docId);
+    } else {
+      params.delete("doc");
+    }
+    params.set("tab", tab);
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    window.history.replaceState(null, "", nextUrl);
+  }
+
+  const loadDocumentDetail = useCallback(
+    async (targetId: string, fallbackId?: string | null) => {
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+      const reqId = ++detailSeqRef.current;
+
+      try {
+        const detail = await getDocumentDetail(targetId, controller.signal);
+        if (controller.signal.aborted || reqId !== detailSeqRef.current) return;
+        setSelectedDoc(detail);
+      } catch (err) {
+        if (isAbortError(err) || reqId !== detailSeqRef.current) return;
+        if (fallbackId && fallbackId !== targetId) {
+          selectIdState(fallbackId);
+          try {
+            const detail = await getDocumentDetail(fallbackId, controller.signal);
+            if (controller.signal.aborted || reqId !== detailSeqRef.current) return;
+            setSelectedDoc(detail);
+          } catch (fallbackErr) {
+            if (isAbortError(fallbackErr) || reqId !== detailSeqRef.current) return;
+            setSelectedDoc(null);
+          }
+        } else if (fallbackId === undefined) {
+          setBanner({
+            kind: "err",
+            text: err instanceof Error ? err.message : t.banners.loadDossierError,
+          });
+        } else {
+          setSelectedDoc(null);
+        }
+      }
+    },
+    [selectIdState, t.banners.loadDossierError],
+  );
+
+  const refresh = useCallback(
+    async (preferId?: string) => {
+      refreshAbortRef.current?.abort();
+      const controller = new AbortController();
+      refreshAbortRef.current = controller;
+      const reqId = ++refreshSeqRef.current;
+
+      try {
+        const [h, m, list] = await Promise.all([
+          getHealth(controller.signal),
+          getMetricsSummary(controller.signal),
+          listDocuments(
+            {
+              status: statusFilter || undefined,
+              document_type: typeFilter || undefined,
+              limit: 50,
+            },
+            controller.signal,
+          ),
+        ]);
+        if (controller.signal.aborted || reqId !== refreshSeqRef.current) return;
+
+        setHealth(h);
+        setMetrics(m);
+        setDocs(list.items);
+
+        let urlDocId: string | null = null;
+        if (!urlInitializedRef.current && typeof window !== "undefined") {
+          urlInitializedRef.current = true;
+          const params = new URLSearchParams(window.location.search);
+          urlDocId = params.get("doc");
+          const urlTab = params.get("tab");
+          if (isValidTab(urlTab)) {
+            setActiveTab(urlTab);
+          }
+        }
+
+        const target =
+          preferId ?? urlDocId ?? selectedIdRef.current ?? list.items[0]?.document_id ?? null;
+        if (target) {
+          if (selectedIdRef.current !== target) {
+            selectIdState(target);
+          }
+          await loadDocumentDetail(target, list.items[0]?.document_id ?? null);
+        } else {
+          detailAbortRef.current?.abort();
+          selectIdState(null);
+          setSelectedDoc(null);
+        }
+      } catch (err) {
+        if (isAbortError(err) || reqId !== refreshSeqRef.current) return;
+        setBanner({
+          kind: "err",
+          text:
+            err instanceof Error
+              ? err.message
+              : t.banners.apiUnreachableError,
+        });
+      } finally {
+        if (reqId === refreshSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [statusFilter, typeFilter, selectIdState, loadDocumentDetail, t.banners.apiUnreachableError],
+  );
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
+    };
+  }, []);
+
+  // Keyboard shortcuts: "/" focuses search, 1/2/3 switches dossier tabs.
+  useEffect(() => {
+    function handleKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const inField = tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable;
+      if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "1") {
+        setActiveTab("audit");
+        syncUrl(selectedIdRef.current, "audit");
+      } else if (e.key === "2") {
+        setActiveTab("review");
+        syncUrl(selectedIdRef.current, "review");
+      } else if (e.key === "3") {
+        setActiveTab("qa");
+        syncUrl(selectedIdRef.current, "qa");
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
+
+  const displayedDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = q
+      ? docs.filter(
+          (item) =>
+            item.filename.toLowerCase().includes(q) ||
+            (item.supplier_name ?? "").toLowerCase().includes(q) ||
+            (item.invoice_number ?? "").toLowerCase().includes(q),
+        )
+      : [...docs];
+
+    if (sortMode === "action") {
+      filtered.sort((a, b) => {
+        const pa =
+          a.status === "processed" && a.is_valid === false && !a.human_review_decision
+            ? 4.5
+            : (STATUS_PRIORITY[a.status] ?? 9);
+        const pb =
+          b.status === "processed" && b.is_valid === false && !b.human_review_decision
+            ? 4.5
+            : (STATUS_PRIORITY[b.status] ?? 9);
+        if (pa !== pb) return pa - pb;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+    } else {
+      filtered.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    }
+    return filtered;
+  }, [docs, searchQuery, sortMode]);
+
+  function handleSelect(id: string) {
+    selectIdState(id);
+    syncUrl(id, activeTab);
+    void loadDocumentDetail(id);
+  }
+
+  function handleTabChange(tab: InspectorTab) {
+    setActiveTab(tab);
+    syncUrl(selectedIdRef.current, tab);
+  }
+
+  async function handleUpload(file: File | null) {
+    if (!file) return;
+    if (file.type && file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setBanner({
+        kind: "err",
+        text: t.banners.onlyPdfError,
+      });
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setBanner({
+        kind: "err",
+        text: t.banners.fileTooLargeError,
+      });
+      return;
+    }
+    setBusy(true);
+    setBanner(null);
+    try {
+      const uploaded = await uploadPdfDocument(file);
+      const statusLabel = t.badges.labels[uploaded.status] ?? uploaded.status;
+      setBanner({
+        kind: "ok",
+        text: uploaded.idempotent_replay
+          ? t.banners.idempotentReplay(file.name, statusLabel)
+          : t.banners.processedFile(file.name, statusLabel),
+      });
+      await refresh(uploaded.document_id);
+      syncUrl(uploaded.document_id, activeTab);
+    } catch (err) {
+      setBanner({
+        kind: "err",
+        text: err instanceof Error ? err.message : t.banners.uploadFailedError,
+      });
+    } finally {
+      setBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLElement>) {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0] ?? null;
+    void handleUpload(file);
+  }
+
+  const actionableCount = useMemo(
+    () =>
+      docs.filter(
+        (d) =>
+          ["failed", "quarantined", "processing", "scanned_needs_ocr"].includes(d.status) ||
+          (d.status === "processed" && d.is_valid === false && !d.human_review_decision),
+      ).length,
+    [docs],
+  );
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
+      {/* Top Bar */}
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--bg)] px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-4">
+          <Link
+            href="/"
+            aria-label={t.landing.backToHome}
+            title={t.landing.backToHome}
+            className="flex items-center gap-2.5 rounded-md py-1 pr-1 transition-opacity duration-150 hover:opacity-80"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden
+              className="shrink-0"
+            >
+              <rect
+                x="1"
+                y="1"
+                width="22"
+                height="22"
+                rx="5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+              <path
+                d="M6 8H18M6 12H14M6 16H11"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              <circle cx="16.5" cy="16" r="1.75" fill="var(--accent)" />
+            </svg>
+            <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+              KZ FinDoc
+            </h1>
+          </Link>
+
+          {/* Inline compact telemetry (no 5-card grid) */}
+          <div className="hidden items-center gap-4 border-l border-[var(--border)] pl-4 text-[12px] text-[var(--ink-secondary)] md:flex">
+            <span className="font-mono text-[11px] tabular-nums">
+              {metrics ? t.topBar.docsCount(metrics.total_documents) : "—"}
+            </span>
+            {actionableCount > 0 ? (
+              <span className="font-mono text-[11px] font-medium text-[var(--warn-ink)] tabular-nums">
+                {t.topBar.needAttention(actionableCount)}
+              </span>
+            ) : metrics && metrics.total_documents > 0 ? (
+              <span className="font-mono text-[11px] text-[var(--ok-ink)] tabular-nums">
+                {t.topBar.allClear}
+              </span>
+            ) : null}
+            {metrics?.avg_llm_latency_ms ? (
+              <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {t.topBar.avgLatency((metrics.avg_llm_latency_ms / 1000).toFixed(1))}
+              </span>
+            ) : null}
+            {health ? (
+              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                {health.model}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Language Switcher: KK | RU | EN */}
+          <div
+            role="group"
+            aria-label={t.topBar.languageGroupLabel}
+            className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)]"
+          >
+            {LOCALE_OPTIONS.map((opt) => {
+              const active = locale === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => changeLocale(opt.id)}
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  title={opt.label}
+                  className={`px-2 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                    active
+                      ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {opt.short}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* PII Shield Popover */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShieldOpen((prev) => !prev)}
+              aria-expanded={shieldOpen}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="hidden lg:inline">{t.topBar.piiShield}</span>
+            </button>
+            {shieldOpen && (
+              <div
+                role="dialog"
+                aria-label={t.topBar.privacyDialogLabel}
+                className="fixed right-4 top-[60px] z-30 w-80 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-4 text-[12px] text-[var(--ink-secondary)] shadow-[0_8px_24px_rgba(9,9,11,0.14)] sm:right-6"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold text-[var(--ink)]">{t.topBar.privacyTitle}</p>
+                  <button
+                    type="button"
+                    onClick={() => setShieldOpen(false)}
+                    aria-label={t.topBar.closePrivacy}
+                    className="rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="mt-1.5 leading-relaxed">{t.topBar.privacyBody}</p>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? t.topBar.switchToLight : t.topBar.switchToDark}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+          >
+            {theme === "dark" ? (
+              <Sun className="h-3.5 w-3.5" strokeWidth={1.75} />
+            ) : (
+              <Moon className="h-3.5 w-3.5" strokeWidth={1.75} />
+            )}
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf"
+            className="hidden"
+            onChange={(e) => void handleUpload(e.target.files?.[0] ?? null)}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            <FileUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            aria-label={t.topBar.refreshLabel}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      </header>
+
+      {/* Dismissible Status Notice */}
+      {banner && (
+        <div
+          role={banner.kind === "err" ? "alert" : "status"}
+          className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-[12px] font-medium sm:px-6 ${
+            banner.kind === "ok"
+              ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+              : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
+          }`}
+        >
+          <span>{banner.text}</span>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label={t.register.dismissMessage}
+            className="rounded p-0.5 opacity-75 hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Split Workbench */}
+      <main className="grid flex-1 grid-cols-1 lg:grid-cols-[340px_1fr]">
+        {/* Left Register */}
+        <aside
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          className={`flex flex-col border-b border-[var(--border)] bg-[var(--bg-subtle)] lg:min-h-[calc(100vh-56px)] lg:border-b-0 lg:border-r ${
+            isDragging ? "ring-2 ring-inset ring-[var(--accent)]" : ""
+          }`}
+          aria-label={t.register.ariaLabel}
+        >
+          <div className="space-y-2 border-b border-[var(--border)] p-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]"
+                strokeWidth={1.75}
+              />
+              <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.register.searchPlaceholder}
+                aria-label={t.register.searchAria}
+                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] py-1.5 pl-8 pr-8 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
+              />
+              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 sm:inline-flex">
+                /
+              </kbd>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label={t.register.filterStatusAria}
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+              >
+                <option value="">{t.register.allStatus}</option>
+                <option value="failed">{t.register.statusFailed}</option>
+                <option value="quarantined">{t.register.statusQuarantined}</option>
+                <option value="processing">{t.register.statusProcessing}</option>
+                <option value="processed">{t.register.statusProcessed}</option>
+                <option value="scanned_needs_ocr">{t.register.statusNeedsOcr}</option>
+              </select>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                aria-label={t.register.filterTypeAria}
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+              >
+                <option value="">{t.register.allTypes}</option>
+                <option value="invoice">{t.register.typeInvoice}</option>
+                <option value="contract">{t.register.typeContract}</option>
+                <option value="act">{t.register.typeAct}</option>
+              </select>
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                aria-label={t.register.sortAria}
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+              >
+                <option value="action">{t.register.actionFirst}</option>
+                <option value="newest">{t.register.newest}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {loading ? (
+              <div className="divide-y divide-[var(--border)]">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="space-y-2 p-3.5">
+                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-[var(--border)]" />
+                    <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--border)]" />
+                  </div>
+                ))}
+              </div>
+            ) : displayedDocs.length === 0 ? (
+              <div className="p-4 text-[13px] text-[var(--ink-secondary)]">
+                <p className="font-semibold text-[var(--ink)]">
+                  {docs.length === 0 ? t.register.noDocsTitle : t.register.noMatchTitle}
+                </p>
+                <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                  {docs.length === 0 ? t.register.noDocsHint : t.register.noMatchHint}
+                </p>
+                {docs.length === 0 && (
+                  <div className="mt-3 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={busy}
+                      className="rounded-md bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
+                    >
+                      {t.register.uploadPdfMax}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <ul className="divide-y divide-[var(--border)]">
+                {displayedDocs.map((item) => {
+                  const active = selectedId === item.document_id;
+                  const needsBadge = item.status !== "processed";
+                  const hasUnreviewedDiscrepancy =
+                    item.status === "processed" &&
+                    item.is_valid === false &&
+                    !item.human_review_decision;
+                  const docTypeDisplay = item.document_type
+                    ? (t.badges.labels[item.document_type] ?? item.document_type)
+                    : null;
+                  return (
+                    <li key={item.document_id}>
+                      <button
+                        type="button"
+                        onClick={() => void handleSelect(item.document_id)}
+                        aria-current={active ? "true" : undefined}
+                        className={`block w-full px-3.5 py-3 text-left transition-colors duration-150 ${
+                          active
+                            ? "bg-[var(--accent-wash)]"
+                            : "hover:bg-[var(--bg-hover)]"
+                        }`}
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-[13px] font-medium text-[var(--ink)]">
+                            {item.filename}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] font-medium text-[var(--ink)] tabular-nums">
+                            {formatCompactMoney(item.total_amount, item.currency)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between gap-2 text-[12px] text-[var(--ink-secondary)]">
+                          <span className="truncate">
+                            {item.supplier_name || docTypeDisplay || t.register.unclassified}
+                          </span>
+                          {item.invoice_date ? (
+                            <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                              {item.invoice_date}
+                            </span>
+                          ) : null}
+                        </div>
+                        {(needsBadge || hasUnreviewedDiscrepancy || item.human_review_decision) && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            {needsBadge ? <StatusBadge value={item.status} locale={locale} /> : null}
+                            {hasUnreviewedDiscrepancy ? (
+                              <StatusBadge value="discrepancy" locale={locale} />
+                            ) : null}
+                            {item.human_review_decision ? (
+                              <StatusBadge
+                                value={item.human_review_decision}
+                                prefix={t.badges.auditPrefix}
+                                locale={locale}
+                              />
+                            ) : null}
+                          </div>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </aside>
+
+        {/* Right Document Dossier */}
+        <section className="min-w-0 bg-[var(--bg)]" aria-label={t.emptyState.dossierAria}>
+          {selectedDoc ? (
+            <DocumentInspector
+              doc={selectedDoc}
+              activeTab={activeTab}
+              onTabChange={handleTabChange}
+              onUpdated={(updated) => {
+                setSelectedDoc(updated);
+                void refresh(updated.document_id);
+              }}
+              onDeleted={(deletedId, filename) => {
+                if (selectedIdRef.current === deletedId) {
+                  selectIdState(null);
+                  setSelectedDoc(null);
+                  syncUrl(null, activeTab);
+                }
+                setBanner({ kind: "ok", text: t.banners.deletedFile(filename) });
+                void refresh();
+              }}
+              onRequestUpload={() => fileInputRef.current?.click()}
+              retryBusy={busy}
+              locale={locale}
+            />
+          ) : (
+            <div className="flex h-full min-h-[460px] flex-col justify-center px-6 py-12 sm:px-12">
+              <div className="max-w-xl">
+                <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
+                  {t.emptyState.title}
+                </h2>
+                <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                  {t.emptyState.subtitle}
+                </p>
+
+                <div className="mt-6 flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={busy}
+                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
+                  >
+                    {t.emptyState.uploadPdfMax}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
+
+export default WorkbenchClient;
