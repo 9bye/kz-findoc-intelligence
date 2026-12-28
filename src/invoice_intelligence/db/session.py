@@ -84,12 +84,24 @@ async def init_db(engine: AsyncEngine) -> None:
         await conn.run_sync(Base.metadata.create_all)
 
 
+def _find_alembic_root() -> Path:
+    candidates = [
+        Path(__file__).resolve().parents[3],
+        Path.cwd(),
+        Path("/var/task"),
+    ]
+    for candidate in candidates:
+        if (candidate / "alembic.ini").is_file():
+            return candidate
+    raise FileNotFoundError("Could not locate alembic.ini")
+
+
 def _run_alembic_upgrade_sync(database_url: str) -> None:
     from alembic.config import Config
 
     from alembic import command
 
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = _find_alembic_root()
     alembic_ini = repo_root / "alembic.ini"
     cfg = Config(str(alembic_ini))
     cfg.set_main_option("script_location", str(repo_root / "alembic"))
