@@ -8,34 +8,48 @@
 :root {
   color-scheme: light;
 
-  /* Neutral Monochrome Surfaces (Light) */
-  --bg: #ffffff;
-  --bg-subtle: #f7f7f8;
-  --bg-hover: #efeff1;
+  /* Crisp Porcelain & Slate Surfaces (Light) */
+  --bg: #f4f7fc;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eaf0f9;
+  --bg-hover: #dfeaf6;
 
-  /* Hairlines */
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
+  /* Crisp Cool Hairlines */
+  --border: #d7e1ef;
+  --border-strong: #bccbe1;
 
   /* Text Hierarchy */
-  --ink: #09090b;
-  --ink-secondary: #52525b;
-  --ink-muted: #71717a;
+  --ink: #0a1426;
+  --ink-secondary: #3f516e;
+  --ink-muted: #5d708f;
 
-  /* Kazakhstan Sky-Cobalt Accent */
-  --accent: #0057b8;
-  --accent-hover: #004696;
-  --accent-wash: #eff6ff;
-  --accent-ink: #004696;
+  /* Kazakhstan Sapphire & Steppe Gold */
+  --accent: #0284c7;
+  --accent-strong: #1d4ed8;
+  --accent-hover: #0369a1;
+  --accent-wash: rgba(2, 132, 199, 0.1);
+  --accent-ink: #0369a1;
 
-  /* Status Colors (used strictly for real verdicts and alerts) */
-  --ok-ink: #15803d;
-  --ok-bg: #f0fdf4;
-  --ok-border: #bbf7d0;
+  --gold: #d97706;
+  --gold-bg: rgba(245, 158, 11, 0.12);
+  --gold-border: rgba(217, 119, 6, 0.34);
+  --gold-ink: #b45309;
+
+  --surface-shadow:
+    0 1px 2px rgba(10, 20, 38, 0.05),
+    0 14px 32px -18px rgba(14, 58, 138, 0.16);
+  --grid-line: rgba(15, 23, 42, 0.045);
+  --hero-glow: rgba(2, 132, 199, 0.13);
+  --hero-glow-gold: rgba(245, 158, 11, 0.08);
+
+  /* Semantic Status Colors */
+  --ok-ink: #047857;
+  --ok-bg: #ecfdf5;
+  --ok-border: #a7f3d0;
 
   --warn-ink: #b45309;
   --warn-bg: #fffbeb;
-  --warn-border: #fde68a;
+  --warn-border: #fcd34d;
 
   --danger-ink: #dc2626;
   --danger-bg: #fef2f2;
@@ -45,54 +59,68 @@
   --info-bg: #f0f9ff;
   --info-border: #bae6fd;
 
-  --neutral-ink: #52525b;
-  --neutral-bg: #f4f4f5;
-  --neutral-border: #e4e4e7;
+  --neutral-ink: #475569;
+  --neutral-bg: #f1f5f9;
+  --neutral-border: #cbd5e1;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Explicitly composed Obsidian Dark */
-  --bg: #09090b;
-  --bg-subtle: #121215;
-  --bg-hover: #1b1b1f;
+  /* Midnight Sapphire Surfaces (Dark) */
+  --bg: #050a14;
+  --bg-elevated: #0b1426;
+  --bg-subtle: #101c33;
+  --bg-hover: #172744;
 
-  /* Hairlines */
-  --border: #27272a;
-  --border-strong: #3f3f46;
+  /* Crisp Illuminated Borders */
+  --border: #1d2e4c;
+  --border-strong: #2b426b;
 
   /* Text Hierarchy */
-  --ink: #fafafa;
-  --ink-secondary: #a1a1aa;
-  --ink-muted: #8e8e98;
+  --ink: #f8fafc;
+  --ink-secondary: #a1b6d4;
+  --ink-muted: #7c93b5;
 
-  /* Kazakhstan Sky-Cobalt Accent (brightened for dark contrast) */
-  --accent: #3b9bff;
-  --accent-hover: #60afff;
-  --accent-wash: rgba(59, 155, 255, 0.12);
-  --accent-ink: #7cc0ff;
+  /* Kazakhstan Sky-Sapphire & Steppe Gold */
+  --accent: #38bdf8;
+  --accent-strong: #3b82f6;
+  --accent-hover: #7dd3fc;
+  --accent-wash: rgba(56, 189, 248, 0.14);
+  --accent-ink: #7dd3fc;
 
-  /* Dark Semantic Status Colors (>= 4.5:1) */
-  --ok-ink: #4ade80;
-  --ok-bg: #0f2418;
-  --ok-border: #1e4d31;
+  --gold: #f59e0b;
+  --gold-bg: rgba(245, 158, 11, 0.14);
+  --gold-border: rgba(245, 158, 11, 0.34);
+  --gold-ink: #fbbf24;
+
+  --surface-shadow:
+    0 1px 0 rgba(148, 163, 184, 0.08) inset,
+    0 20px 44px -22px rgba(0, 0, 0, 0.85);
+  --grid-line: rgba(148, 163, 184, 0.055);
+  --hero-glow: rgba(56, 189, 248, 0.16);
+  --hero-glow-gold: rgba(245, 158, 11, 0.1);
+
+  /* Dark Semantic Status Colors */
+  --ok-ink: #34d399;
+  --ok-bg: rgba(16, 185, 129, 0.12);
+  --ok-border: rgba(16, 185, 129, 0.32);
 
   --warn-ink: #fbbf24;
-  --warn-bg: #291e0b;
-  --warn-border: #5c4112;
+  --warn-bg: rgba(245, 158, 11, 0.12);
+  --warn-border: rgba(245, 158, 11, 0.34);
 
-  --danger-ink: #f87171;
-  --danger-bg: #2a1215;
-  --danger-border: #63242b;
+  --danger-ink: #fb7185;
+  --danger-bg: rgba(244, 63, 94, 0.12);
+  --danger-border: rgba(244, 63, 94, 0.34);
 
   --info-ink: #38bdf8;
-  --info-bg: #0d2233;
-  --info-border: #1c4a6e;
+  --info-bg: rgba(56, 189, 248, 0.12);
+  --info-border: rgba(56, 189, 248, 0.32);
 
-  --neutral-ink: #d4d4d8;
-  --neutral-bg: #18181b;
-  --neutral-border: #27272a;
+  --neutral-ink: #cbd5e1;
+  --neutral-bg: rgba(148, 163, 184, 0.1);
+  --neutral-border: rgba(148, 163, 184, 0.24);
 }
 
 html,
@@ -130,6 +158,95 @@ p {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* FinTech architectural coordinate backdrop */
+.bg-fintech-grid {
+  background-image:
+    radial-gradient(ellipse 68% 58% at 18% 0%, var(--hero-glow), transparent 68%),
+    radial-gradient(ellipse 52% 45% at 86% 10%, var(--hero-glow-gold), transparent 65%),
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+}
+
+/* Elevated porcelain / midnight card surface */
+.surface-card {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--surface-shadow);
+}
+
+/* Luminous primary action button */
+.btn-primary-glow {
+  background: linear-gradient(135deg, var(--accent-strong) 0%, var(--accent) 100%);
+  color: #ffffff;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.22) inset,
+    0 10px 24px -10px rgba(2, 132, 199, 0.65);
+  transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
+}
+
+.btn-primary-glow:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.28) inset,
+    0 14px 28px -10px rgba(2, 132, 199, 0.78);
+}
+
+.btn-primary-glow:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.text-accent-gradient {
+  background: linear-gradient(110deg, var(--accent-strong) 0%, var(--accent) 58%, var(--gold) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.logo-mark-glow {
+  background: linear-gradient(135deg, var(--accent-strong) 0%, var(--accent) 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 18px -6px rgba(2, 132, 199, 0.7);
+}
+
+@keyframes scanline {
+  0% {
+    top: 4%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.9;
+  }
+  100% {
+    top: 94%;
+    opacity: 0;
+  }
+}
+
+.animate-scanline {
+  animation: scanline 3.4s ease-in-out infinite;
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 2.2s ease-in-out infinite;
 }
 
 kbd {
