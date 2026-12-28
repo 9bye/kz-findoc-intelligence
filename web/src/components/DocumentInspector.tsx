@@ -504,70 +504,107 @@ export function DocumentInspector({
 
             {/* Extracted Financial Record */}
             {doc.extracted && (
-              <section>
-                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-2">
-                  <h3 className="text-[13px] font-semibold text-[var(--ink)]">
-                    {t.extractedRecord}
-                  </h3>
-                  {extracted.total_amount !== undefined && extracted.total_amount !== null ? (
-                    <div className="font-mono text-[18px] font-semibold text-[var(--ink)] tabular-nums">
-                      {formatMoney(extracted.total_amount, currency)}
+              <section className="space-y-4">
+                <div className="surface-card overflow-hidden rounded-xl">
+                  <div
+                    className="h-[2px] w-full"
+                    style={{
+                      background:
+                        "linear-gradient(90deg, var(--accent-strong) 0%, var(--accent) 60%, var(--gold) 100%)",
+                    }}
+                    aria-hidden
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-subtle)]/60 px-4 py-3">
+                    <div>
+                      <h3 className="text-[12px] font-medium text-[var(--ink-muted)]">
+                        {t.extractedRecord}
+                      </h3>
+                      {extracted.vat_mode ? (
+                        <span className="mt-1 inline-flex items-center rounded-md border border-[var(--gold-border)] bg-[var(--gold-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--gold-ink)]">
+                          {formatVatMode(extracted.vat_mode, locale)}
+                        </span>
+                      ) : null}
                     </div>
-                  ) : null}
+                    {extracted.total_amount !== undefined && extracted.total_amount !== null ? (
+                      <div className="text-accent-gradient font-mono text-[24px] font-semibold tracking-[-0.03em] tabular-nums sm:text-[28px]">
+                        {formatMoney(extracted.total_amount, currency)}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <dl className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] sm:grid-cols-4">
+                    {[
+                      [t.docNumber, String(extracted.invoice_number ?? extracted.document_number ?? "—"), true],
+                      [t.date, String(extracted.invoice_date ?? extracted.document_date ?? "—"), true],
+                      ...(extracted.delivery_date
+                        ? [[t.deliveryDate, String(extracted.delivery_date), true] as [string, string, boolean]]
+                        : []),
+                      ...(extracted.due_date
+                        ? [[t.dueDate, String(extracted.due_date), true] as [string, string, boolean]]
+                        : []),
+                      [t.currency, String(currency ?? "—"), true],
+                      [t.subtotal, formatMoney(extracted.subtotal), true],
+                      [t.vatMode, formatVatMode(extracted.vat_mode, locale), false],
+                      [t.vatAmount, formatMoney(extracted.vat_amount), true],
+                    ].map(([label, val, isMono]) => (
+                      <div key={String(label)} className="px-4 py-3">
+                        <dt className="text-[11px] text-[var(--ink-muted)]">{String(label)}</dt>
+                        <dd
+                          className={`mt-1 truncate text-[13px] font-semibold text-[var(--ink)] ${
+                            isMono ? "font-mono tabular-nums" : ""
+                          }`}
+                          title={String(val)}
+                        >
+                          {String(val)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
                 </div>
 
-                <dl className="grid grid-cols-2 border-b border-[var(--border)] sm:grid-cols-4">
-                  {[
-                    [t.docNumber, String(extracted.invoice_number ?? extracted.document_number ?? "—"), true],
-                    [t.date, String(extracted.invoice_date ?? extracted.document_date ?? "—"), true],
-                    ...(extracted.delivery_date
-                      ? [[t.deliveryDate, String(extracted.delivery_date), true] as [string, string, boolean]]
-                      : []),
-                    ...(extracted.due_date
-                      ? [[t.dueDate, String(extracted.due_date), true] as [string, string, boolean]]
-                      : []),
-                    [t.currency, String(currency ?? "—"), true],
-                    [t.subtotal, formatMoney(extracted.subtotal), true],
-                    [t.vatMode, formatVatMode(extracted.vat_mode, locale), false],
-                    [t.vatAmount, formatMoney(extracted.vat_amount), true],
-                  ].map(([label, val, isMono]) => (
-                    <div key={String(label)} className="px-3 py-3 first:pl-0">
-                      <dt className="text-[11px] text-[var(--ink-muted)]">{String(label)}</dt>
-                      <dd
-                        className={`mt-1 truncate text-[13px] font-medium text-[var(--ink)] ${
-                          isMono ? "font-mono tabular-nums" : ""
-                        }`}
-                        title={String(val)}
-                      >
-                        {String(val)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-
                 {(supplier.name || buyer.name) && (
-                  <div className="grid grid-cols-1 gap-4 border-b border-[var(--border)] py-3 sm:grid-cols-2">
-                    <div>
-                      <div className="text-[11px] text-[var(--ink-muted)]">{t.supplier}</div>
-                      <div className="mt-0.5 text-[13px] font-medium text-[var(--ink)]">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="surface-card rounded-xl p-4">
+                      <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                        {t.supplier}
+                      </div>
+                      <div className="mt-1 text-[14px] font-semibold text-[var(--ink)]">
                         {supplier.name ?? "—"}
                       </div>
                       {(supplier.bin || supplier.iban) && (
-                        <div className="mt-0.5 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
-                          {supplier.bin ? <span>{t.binIin} {supplier.bin}</span> : null}
-                          {supplier.iban ? <span>{t.iban} {supplier.iban}</span> : null}
+                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono text-[11px] tabular-nums">
+                          {supplier.bin ? (
+                            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                              {t.binIin} {supplier.bin}
+                            </span>
+                          ) : null}
+                          {supplier.iban ? (
+                            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                              {t.iban} {supplier.iban}
+                            </span>
+                          ) : null}
                         </div>
                       )}
                     </div>
-                    <div>
-                      <div className="text-[11px] text-[var(--ink-muted)]">{t.buyer}</div>
-                      <div className="mt-0.5 text-[13px] font-medium text-[var(--ink)]">
+                    <div className="surface-card rounded-xl p-4">
+                      <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                        {t.buyer}
+                      </div>
+                      <div className="mt-1 text-[14px] font-semibold text-[var(--ink)]">
                         {buyer.name ?? "—"}
                       </div>
                       {(buyer.bin || buyer.iban) && (
-                        <div className="mt-0.5 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
-                          {buyer.bin ? <span>{t.binIin} {buyer.bin}</span> : null}
-                          {buyer.iban ? <span>{t.iban} {buyer.iban}</span> : null}
+                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono text-[11px] tabular-nums">
+                          {buyer.bin ? (
+                            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                              {t.binIin} {buyer.bin}
+                            </span>
+                          ) : null}
+                          {buyer.iban ? (
+                            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
+                              {t.iban} {buyer.iban}
+                            </span>
+                          ) : null}
                         </div>
                       )}
                     </div>

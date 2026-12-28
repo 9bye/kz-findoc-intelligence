@@ -11,7 +11,8 @@ interface PipelineStage {
 }
 
 const NODE_STYLE: Record<StageState, string> = {
-  neutral: "border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink-secondary)]",
+  neutral:
+    "border-[var(--accent)]/35 bg-[var(--accent-wash)] text-[var(--accent-ink)]",
   info: "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-ink)]",
   warn: "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
   danger: "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]",

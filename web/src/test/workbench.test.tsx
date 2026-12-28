@@ -165,7 +165,7 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     );
 
     expect(screen.getByText("Автопринято")).toBeInTheDocument();
-    expect(screen.getByText("НДС 16%")).toBeInTheDocument();
+    expect(screen.getAllByText("НДС 16%").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("2026-11-14")).toBeInTheDocument();
     expect(screen.getByText("2026-11-08")).toBeInTheDocument();
     expect(screen.queryByText(/заблокирован службой безопасности/i)).not.toBeInTheDocument();
@@ -368,6 +368,10 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       const docLink = screen.getByRole("link", { name: /KZ_INV_050\.pdf/i });
       expect(docLink).toHaveAttribute("href", "/workspace?doc=doc-1");
     });
+
+    // Interactive X-Ray scenario switcher updates live preview
+    fireEvent.click(screen.getByRole("tab", { name: "Защита" }));
+    expect(screen.getByText("Инъекция остановлена до ИИ")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Қазақша" }));
     expect(

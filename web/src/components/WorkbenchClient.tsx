@@ -388,55 +388,41 @@ export function WorkbenchClient() {
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
       {/* Top Bar */}
-      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--bg)] px-4 sm:px-6">
+      <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--bg-elevated)]/90 px-4 backdrop-blur-md sm:px-6">
         <div className="flex min-w-0 items-center gap-4">
           <Link
             href="/"
             aria-label={t.landing.backToHome}
             title={t.landing.backToHome}
-            className="flex items-center gap-2.5 rounded-md py-1 pr-1 transition-opacity duration-150 hover:opacity-80"
+            className="flex items-center gap-2.5 rounded-lg py-1 pr-1 transition-opacity duration-150 hover:opacity-85"
           >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden
-              className="shrink-0"
-            >
-              <rect
-                x="1"
-                y="1"
-                width="22"
-                height="22"
-                rx="5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
-              <path
-                d="M6 8H18M6 12H14M6 16H11"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-              <circle cx="16.5" cy="16" r="1.75" fill="var(--accent)" />
-            </svg>
+            <span className="logo-mark-glow inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path
+                  d="M6 6H18M6 12H14M6 18H11"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <circle cx="17.5" cy="17.5" r="2.25" fill="#fbbf24" />
+              </svg>
+            </span>
             <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
               KZ FinDoc
             </h1>
           </Link>
 
-          {/* Inline compact telemetry (no 5-card grid) */}
-          <div className="hidden items-center gap-4 border-l border-[var(--border)] pl-4 text-[12px] text-[var(--ink-secondary)] md:flex">
-            <span className="font-mono text-[11px] tabular-nums">
+          {/* Inline compact telemetry pills */}
+          <div className="hidden items-center gap-2 border-l border-[var(--border)] pl-4 md:flex">
+            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
               {metrics ? t.topBar.docsCount(metrics.total_documents) : "—"}
             </span>
             {actionableCount > 0 ? (
-              <span className="font-mono text-[11px] font-medium text-[var(--warn-ink)] tabular-nums">
+              <span className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--warn-ink)] tabular-nums">
                 {t.topBar.needAttention(actionableCount)}
               </span>
             ) : metrics && metrics.total_documents > 0 ? (
-              <span className="font-mono text-[11px] text-[var(--ok-ink)] tabular-nums">
+              <span className="rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--ok-ink)] tabular-nums">
                 {t.topBar.allClear}
               </span>
             ) : null}
@@ -446,7 +432,11 @@ export function WorkbenchClient() {
               </span>
             ) : null}
             {health ? (
-              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--ok-ink)] animate-pulse-soft"
+                  aria-hidden
+                />
                 {health.model}
               </span>
             ) : null}
@@ -539,9 +529,9 @@ export function WorkbenchClient() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={busy}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
+            className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
           >
-            <FileUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
             <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
           </button>
 
@@ -588,12 +578,34 @@ export function WorkbenchClient() {
           }}
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
-          className={`flex flex-col border-b border-[var(--border)] bg-[var(--bg-subtle)] lg:min-h-[calc(100vh-56px)] lg:border-b-0 lg:border-r ${
-            isDragging ? "ring-2 ring-inset ring-[var(--accent)]" : ""
+          className={`flex flex-col border-b border-[var(--border)] bg-[var(--bg-subtle)]/75 lg:min-h-[calc(100vh-64px)] lg:border-b-0 lg:border-r ${
+            isDragging ? "ring-2 ring-inset ring-[var(--accent)] bg-[var(--accent-wash)]" : ""
           }`}
           aria-label={t.register.ariaLabel}
         >
           <div className="space-y-2 border-b border-[var(--border)] p-3">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy}
+              className={`flex w-full items-center gap-3 rounded-xl border border-dashed px-3 py-2.5 text-left transition-colors ${
+                isDragging
+                  ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                  : "border-[var(--border-strong)] bg-[var(--bg-elevated)]/75 hover:border-[var(--accent)] hover:bg-[var(--accent-wash)]/50"
+              }`}
+            >
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-wash)] text-[var(--accent-ink)]">
+                <FileUp className="h-4 w-4" strokeWidth={1.75} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-semibold text-[var(--ink)]">
+                  {t.landing.dropzoneHint}
+                </span>
+                <span className="block truncate font-mono text-[10px] text-[var(--ink-muted)]">
+                  {t.landing.dropzoneSubhint}
+                </span>
+              </span>
+            </button>
             <div className="relative">
               <Search
                 className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]"
@@ -698,10 +710,10 @@ export function WorkbenchClient() {
                         type="button"
                         onClick={() => void handleSelect(item.document_id)}
                         aria-current={active ? "true" : undefined}
-                        className={`block w-full px-3.5 py-3 text-left transition-colors duration-150 ${
+                        className={`block w-full border-l-[3px] px-3.5 py-3 text-left transition-colors duration-150 ${
                           active
-                            ? "bg-[var(--accent-wash)]"
-                            : "hover:bg-[var(--bg-hover)]"
+                            ? "border-l-[var(--accent)] bg-[var(--accent-wash)]"
+                            : "border-l-transparent hover:bg-[var(--bg-hover)]"
                         }`}
                       >
                         <div className="flex items-baseline justify-between gap-2">

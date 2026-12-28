@@ -211,6 +211,15 @@ export interface UiMessages {
     closingSubtitle: string;
     closingCta: string;
     footerNote: string;
+    recentSectionTitle: string;
+    recentSectionSubtitle: string;
+    piiCardTitle: string;
+    piiCardSubtitle: string;
+    taxCardTitle: string;
+    taxCardSubtitle: string;
+    taxStandardBadge: string;
+    dropzoneHint: string;
+    dropzoneSubhint: string;
   };
 }
 
@@ -558,6 +567,17 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Откройте рабочую панель, чтобы просмотреть текущие обработанные файлы, разобрать расхождения или загрузить новый PDF до 4 МБ.",
       closingCta: "Открыть панель документов",
       footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+      recentSectionTitle: "Живой реестр обработанных документов",
+      recentSectionSubtitle:
+        "Реальные записи из базы Neon Postgres — нажмите на любую строку, чтобы открыть полный аудит в панели.",
+      piiCardTitle: "Щит персональных данных (PII)",
+      piiCardSubtitle:
+        "До отправки текста в облачную LLM или векторную БД конфиденциальные значения заменяются безопасными маркерами.",
+      taxCardTitle: "Налоговый кодекс РК 2026+",
+      taxCardSubtitle: "Актуальные ставки НДС с 1 января 2026 года и обратная совместимость с историческими счетами.",
+      taxStandardBadge: "стандарт 2026",
+      dropzoneHint: "Перетащите PDF сюда",
+      dropzoneSubhint: "до 4 МБ · мгновенный аудит",
     },
   },
   kk: {
@@ -879,6 +899,17 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Ағымдағы өңделген файлдарды көру, сәйкессіздіктерді талдау немесе 4 МБ дейінгі жаңа PDF жүктеу үшін панельді ашыңыз.",
       closingCta: "Құжаттар панелін ашу",
       footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+      recentSectionTitle: "Өңделген құжаттардың тірі тізілімі",
+      recentSectionSubtitle:
+        "Neon Postgres дерекқорынан нақты жазбалар — толық аудитті ашу үшін кез келген жолды басыңыз.",
+      piiCardTitle: "Дербес деректер қалқаны (PII)",
+      piiCardSubtitle:
+        "Мәтінді бұлттық LLM немесе векторлық ДҚ-ға жібермес бұрын құпия өрістер қауіпсіз белгілермен ауыстырылады.",
+      taxCardTitle: "ҚР Салық кодексі 2026+",
+      taxCardSubtitle: "2026 жылғы 1 қаңтардан бастап өзекті ҚҚС мөлшерлемелері және бұрынғы шоттармен үйлесімділік.",
+      taxStandardBadge: "2026 стандарты",
+      dropzoneHint: "PDF файлын осында апарыңыз",
+      dropzoneSubhint: "4 МБ дейін · жедел аудит",
     },
   },
   en: {
@@ -1202,6 +1233,17 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Open the workspace to review processed files, inspect discrepancies, or upload a new PDF up to 4 MB.",
       closingCta: "Open document workspace",
       footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+      recentSectionTitle: "Live processed documents",
+      recentSectionSubtitle:
+        "Real records from Neon Postgres — click any row to jump directly into its full audit dossier.",
+      piiCardTitle: "PII redaction shield",
+      piiCardSubtitle:
+        "Sensitive Kazakhstan identifiers are replaced with reversible placeholders before any cloud LLM or RAG call.",
+      taxCardTitle: "Kazakhstan Tax Code 2026+",
+      taxCardSubtitle: "Supports the updated 2026 VAT rates alongside legacy 12% historical invoices.",
+      taxStandardBadge: "2026 standard",
+      dropzoneHint: "Drop a PDF here",
+      dropzoneSubhint: "4 MB max · instant audit",
     },
   },
 };
