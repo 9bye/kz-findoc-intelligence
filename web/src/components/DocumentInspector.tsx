@@ -1,13 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  AlertCircle,
   CheckCircle2,
-  FileSearch,
-  MessageSquareQuote,
+  CornerDownLeft,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import {
   askDocumentQA,
@@ -15,9 +14,10 @@ import {
   type ContractQAResponse,
   type DocumentDetail,
 } from "@/lib/api";
-import { Badge } from "./Badge";
+import { StatusBadge } from "./Badge";
+import { PipelineRibbon } from "./PipelineRibbon";
 
-type TabKey = "extract" | "review" | "qa";
+type TabKey = "audit" | "review" | "qa";
 
 const QUICK_QUESTIONS = [
   "What is the total amount and VAT mode?",
@@ -26,6 +26,36 @@ const QUICK_QUESTIONS = [
   "Does this document mention Bitcoin or cryptocurrency payments?",
 ];
 
+function formatMoney(value: unknown, currency?: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const raw = String(value).replace(/\s+/g, "").replace(",", ".");
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return String(value);
+  const formatted = num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const spaced = formatted.replace(/,/g, "\u00a0");
+  return currency ? `${spaced} ${String(currency)}` : spaced;
+}
+
+function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
+
+function extractParty(obj: unknown): { name: string | null; bin: string | null; iban: string | null } {
+  if (!obj || typeof obj !== "object") return { name: null, bin: null, iban: null };
+  const rec = obj as Record<string, unknown>;
+  return {
+    name: typeof rec.name === "string" ? rec.name : null,
+    bin: typeof rec.bin_iin === "string" ? rec.bin_iin : null,
+    iban: typeof rec.iban === "string" ? rec.iban : null,
+  };
+}
+
 export function DocumentInspector({
   doc,
   onUpdated,
@@ -33,12 +63,12 @@ export function DocumentInspector({
   doc: DocumentDetail;
   onUpdated: (updated: DocumentDetail) => void;
 }) {
-  const [tab, setTab] = useState<TabKey>("extract");
+  const [tab, setTab] = useState<TabKey>("audit");
   const [decision, setDecision] = useState<"approved" | "edited" | "rejected">("approved");
-  const [reviewer, setReviewer] = useState("reviewer@demo");
+  const [reviewer, setReviewer] = useState("auditor@demo.kz");
   const [notes, setNotes] = useState("");
   const [totalOverride, setTotalOverride] = useState("");
-  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+  const [reviewMsg, setReviewMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
 
   const [question, setQuestion] = useState("");
@@ -46,7 +76,27 @@ export function DocumentInspector({
   const [qaError, setQaError] = useState<string | null>(null);
   const [qaHistory, setQaHistory] = useState<ContractQAResponse[]>([]);
 
+  // Reset per-document transient state whenever the user selects a different document.
+  useEffect(() => {
+    setQaHistory([]);
+    setQaError(null);
+    setQuestion("");
+    setReviewMsg(null);
+    setTotalOverride("");
+    setNotes("");
+    if (doc.human_review_decision === "rejected") {
+      setDecision("rejected");
+    } else if (doc.human_review_decision === "edited") {
+      setDecision("edited");
+    } else {
+      setDecision("approved");
+    }
+  }, [doc.document_id, doc.human_review_decision]);
+
   const extracted = doc.extracted ?? {};
+  const currency = extracted.currency;
+  const supplier = extractParty(extracted.supplier ?? extracted.contractor);
+  const buyer = extractParty(extracted.buyer ?? extracted.customer);
   const lineItems = Array.isArray(extracted.line_items)
     ? (extracted.line_items as Array<Record<string, unknown>>)
     : [];
@@ -55,6 +105,10 @@ export function DocumentInspector({
     doc.evidence && typeof doc.evidence === "object"
       ? Object.entries(doc.evidence as Record<string, Record<string, unknown>>)
       : [];
+
+  const docNumber = String(extracted.invoice_number ?? extracted.document_number ?? "—");
+  const docDate = String(extracted.invoice_date ?? extracted.document_date ?? "—");
+  const headlineTotal = extracted.total_amount;
 
   async function handleReviewSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -67,14 +121,17 @@ export function DocumentInspector({
       }
       const updated = await submitReview(doc.document_id, {
         decision,
-        reviewer: reviewer.trim() || "reviewer@demo",
+        reviewer: reviewer.trim() || "auditor@demo.kz",
         notes: notes.trim() || undefined,
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
       });
       onUpdated(updated);
-      setReviewMsg(`Saved decision: ${decision}`);
+      setReviewMsg({ kind: "ok", text: `Audit decision saved as "${decision}".` });
     } catch (err) {
-      setReviewMsg(err instanceof Error ? err.message : "Failed to save review.");
+      setReviewMsg({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Failed to save audit decision.",
+      });
     } finally {
       setReviewBusy(false);
     }
@@ -97,385 +154,594 @@ export function DocumentInspector({
   }
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur">
-      {/* Header */}
-      <div className="border-b border-slate-800 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold text-white">{doc.filename}</h2>
-            <p className="mt-0.5 font-mono text-[11px] text-slate-400">
-              {doc.document_id} · {doc.page_count}p · sha256 {doc.content_sha256.slice(0, 12)}
+    <article className="flex h-full flex-col bg-[var(--surface)]">
+      {/* Dossier Masthead */}
+      <header className="border-b border-[var(--border)] px-5 pb-4 pt-5 sm:px-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-serif text-xl font-semibold tracking-[-0.015em] text-[var(--ink)] sm:text-[22px]">
+              {doc.filename}
+            </h2>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span>ID {doc.document_id.slice(0, 8)}</span>
+              <span aria-hidden>·</span>
+              <span>{doc.page_count} {doc.page_count === 1 ? "page" : "pages"}</span>
+              <span aria-hidden>·</span>
+              <span>SHA-256 {doc.content_sha256.slice(0, 12)}</span>
+              <span aria-hidden>·</span>
+              <span>{formatDateTime(doc.created_at)}</span>
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            <Badge value={doc.status} />
-            {doc.document_type ? <Badge value={doc.document_type} /> : null}
-            {doc.review_status ? <Badge value={doc.review_status} label="gate" /> : null}
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <StatusBadge value={doc.status} />
+            {doc.review_status ? <StatusBadge value={doc.review_status} prefix="Gate:" /> : null}
             {doc.human_review_decision ? (
-              <Badge value={doc.human_review_decision} label="human" />
+              <StatusBadge value={doc.human_review_decision} prefix="Audit:" />
             ) : null}
           </div>
         </div>
+      </header>
 
-        {/* Tabs */}
-        <div className="mt-4 flex gap-2">
-          {[
-            { id: "extract" as TabKey, label: "Extraction & Compliance", icon: FileSearch },
-            { id: "review" as TabKey, label: "HITL Review", icon: CheckCircle2 },
-            { id: "qa" as TabKey, label: "Contract Q&A (RAG)", icon: MessageSquareQuote },
-          ].map(({ id, label, icon: Icon }) => (
+      {/* Signature Move: 5-Stage Audit Pipeline Ribbon */}
+      <PipelineRibbon doc={doc} />
+
+      {/* Underline Tab Bar */}
+      <nav
+        role="tablist"
+        aria-label="Document dossier views"
+        className="flex gap-6 border-b border-[var(--border)] px-5 sm:px-6"
+      >
+        {(
+          [
+            { id: "audit", label: "Audit Sheet" },
+            { id: "review", label: "HITL Decision" },
+            { id: "qa", label: "Contract Q&A" },
+          ] as Array<{ id: TabKey; label: string }>
+        ).map(({ id, label }) => {
+          const active = tab === id;
+          return (
             <button
               key={id}
+              role="tab"
               type="button"
+              aria-selected={active}
               onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                tab === id
-                  ? "bg-teal-500/20 text-teal-200 ring-1 ring-teal-500/40"
-                  : "bg-slate-800/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              className={`relative -mb-px border-b-2 py-3 text-[13px] font-medium transition-colors duration-150 ${
+                active
+                  ? "border-[var(--brand)] text-[var(--ink)]"
+                  : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
               {label}
+              {id === "review" && doc.extraction_runs.length > 0 ? (
+                <span className="ml-1.5 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  {doc.extraction_runs.length}
+                </span>
+              ) : null}
             </button>
-          ))}
-        </div>
-      </div>
+          );
+        })}
+      </nav>
 
-      {/* Body */}
-      <div className="flex-1 overflow-y-auto p-4 text-sm">
-        {tab === "extract" && (
-          <div className="space-y-4">
-            {/* Guardrail */}
-            <div
-              className={`rounded-xl border p-3 ${
-                doc.guardrail.is_safe
-                  ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-200"
-                  : "border-amber-500/35 bg-amber-500/10 text-amber-200"
-              }`}
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                {doc.guardrail.is_safe ? (
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                ) : (
-                  <ShieldAlert className="h-4 w-4 text-amber-400" />
-                )}
-                Guardrail: {doc.guardrail.is_safe ? "SAFE" : "QUARANTINED"} (risk:{" "}
-                {doc.guardrail.risk_level})
-              </div>
-              {doc.guardrail.findings.length > 0 && (
-                <ul className="mt-1.5 list-inside list-disc text-xs opacity-90">
-                  {doc.guardrail.findings.map((f, i) => (
-                    <li key={i}>{f}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+      {/* Active Tab Body */}
+      <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        {tab === "audit" && (
+          <div className="space-y-6">
+            {/* Priority Alerts (Guardrail / Processing Error) */}
+            {!doc.guardrail.is_safe && (
+              <section
+                className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-ink)]"
+                role="alert"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                  <span>
+                    Guardrail Quarantine (risk: {doc.guardrail.risk_level})
+                  </span>
+                </div>
+                {doc.guardrail.findings.length > 0 ? (
+                  <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[12px]">
+                    {doc.guardrail.findings.map((f, i) => (
+                      <li key={i}>{f}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+            )}
 
             {doc.error_message && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-                {doc.error_message}
-              </div>
+              <section
+                className="flex items-start gap-2.5 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger-ink)]"
+                role="alert"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <div>
+                  <p className="font-semibold">Processing error</p>
+                  <p className="mt-0.5 text-[12px]">{doc.error_message}</p>
+                </div>
+              </section>
             )}
 
-            {/* PII counts */}
-            {piiEntries.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/5 p-3 text-xs">
-                <span className="font-semibold text-violet-200">PII masked before LLM/RAG:</span>
-                {piiEntries.map(([k, count]) => (
-                  <span
-                    key={k}
-                    className="rounded-md bg-violet-500/15 px-2 py-0.5 font-mono text-violet-200"
-                  >
-                    {k}: {count}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Validation summary */}
+            {/* KZ Compliance Verdict Strip */}
             {doc.validation_summary && (
-              <div
-                className={`rounded-xl border p-3 text-xs ${
+              <section
+                className={`rounded-lg border px-4 py-3 ${
                   doc.validation_summary.is_valid
-                    ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-200"
-                    : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                    ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+                    : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
                 }`}
               >
-                <div className="font-semibold">
-                  KZ Compliance Validation:{" "}
-                  {doc.validation_summary.is_valid ? "VALID" : "DISCREPANCIES FOUND"} (
-                  {doc.validation_summary.discrepancy_count})
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-semibold">
+                  <span className="inline-flex items-center gap-2">
+                    {doc.validation_summary.is_valid ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    )}
+                    KZ Compliance Verdict:{" "}
+                    {doc.validation_summary.is_valid ? "Valid" : "Discrepancies Found"}
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums">
+                    {doc.validation_summary.discrepancy_count}{" "}
+                    {doc.validation_summary.discrepancy_count === 1 ? "issue" : "issues"}
+                  </span>
                 </div>
-                <pre className="mt-1.5 whitespace-pre-wrap font-mono text-[11px] opacity-90">
+                <pre className="mt-2 whitespace-pre-wrap font-mono text-[12px] leading-relaxed">
                   {doc.validation_summary.human_readable}
                 </pre>
-              </div>
+              </section>
             )}
 
-            {/* Key fields */}
+            {/* Financial Key-Value Ledger */}
             {doc.extracted && (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {[
-                  ["Number", String(extracted.invoice_number ?? extracted.document_number ?? "—")],
-                  ["Date", String(extracted.invoice_date ?? extracted.document_date ?? "—")],
-                  ["Currency", String(extracted.currency ?? "—")],
-                  ["Subtotal", String(extracted.subtotal ?? "—")],
-                  ["VAT Mode", String(extracted.vat_mode ?? "—")],
-                  ["VAT Amount", String(extracted.vat_amount ?? "—")],
-                  ["Total", String(extracted.total_amount ?? "—")],
-                ].map(([label, val]) => (
-                  <div
-                    key={label}
-                    className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5"
-                  >
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                      {label}
+              <section>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-2">
+                  <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                    Extracted Financial Record
+                  </h3>
+                  {headlineTotal !== undefined && headlineTotal !== null ? (
+                    <div className="font-mono text-lg font-semibold text-[var(--ink)] tabular-nums">
+                      {formatMoney(headlineTotal, currency)}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-xs font-medium text-white">
-                      {val}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ) : null}
+                </div>
 
-            {/* Line items */}
-            {lineItems.length > 0 && (
-              <div className="overflow-x-auto rounded-xl border border-slate-800">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-950/80 text-[10px] uppercase text-slate-400">
-                    <tr>
-                      <th className="px-3 py-2">Description</th>
-                      <th className="px-3 py-2 text-right">Qty</th>
-                      <th className="px-3 py-2 text-right">Price</th>
-                      <th className="px-3 py-2 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/80">
-                    {lineItems.map((item, idx) => (
-                      <tr key={idx} className="bg-slate-900/40">
-                        <td className="px-3 py-1.5 text-slate-200">
-                          {String(item.description ?? "—")}
-                        </td>
-                        <td className="px-3 py-1.5 text-right font-mono text-slate-300">
-                          {String(item.quantity ?? "—")}
-                        </td>
-                        <td className="px-3 py-1.5 text-right font-mono text-slate-300">
-                          {String(item.unit_price ?? "—")}
-                        </td>
-                        <td className="px-3 py-1.5 text-right font-mono text-white">
-                          {String(item.line_total ?? "—")}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Evidence spans */}
-            {evidenceEntries.length > 0 && (
-              <div className="space-y-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  PII-Safe Field Evidence
-                </h3>
-                <div className="space-y-1.5">
-                  {evidenceEntries.slice(0, 8).map(([field, ev]) => (
+                <dl className="grid grid-cols-2 border-b border-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    ["Document No.", docNumber, true],
+                    ["Date", docDate, true],
+                    ["Currency", String(currency ?? "—"), true],
+                    ["Subtotal", formatMoney(extracted.subtotal), true],
+                    ["VAT Mode", String(extracted.vat_mode ?? "—"), false],
+                    ["VAT Amount", formatMoney(extracted.vat_amount), true],
+                  ].map(([label, val, isMono]) => (
                     <div
-                      key={field}
-                      className="rounded-lg border border-slate-800/90 bg-slate-950/50 px-3 py-2 text-xs"
+                      key={String(label)}
+                      className="border-r border-[var(--border)] px-3 py-3 first:pl-0 last:border-r-0 [&:nth-child(2n)]:border-r-0 sm:[&:nth-child(2n)]:border-r sm:[&:nth-child(3n)]:border-r-0 lg:[&:nth-child(3n)]:border-r lg:last:border-r-0"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-teal-300">{field}</span>
-                        <Badge value={String(ev.status ?? "")} />
-                      </div>
-                      {ev.source_text ? (
-                        <p className="mt-1 truncate font-mono text-[11px] text-slate-400">
-                          p.{String(ev.source_page ?? "?")} · “{String(ev.source_text)}”
-                        </p>
-                      ) : null}
+                      <dt className="text-[11px] font-medium text-[var(--ink-muted)]">
+                        {String(label)}
+                      </dt>
+                      <dd
+                        className={`mt-1 truncate text-[13px] font-medium text-[var(--ink)] ${
+                          isMono ? "font-mono tabular-nums" : ""
+                        }`}
+                        title={String(val)}
+                      >
+                        {String(val)}
+                      </dd>
                     </div>
                   ))}
+                </dl>
+
+                {(supplier.name || buyer.name) && (
+                  <div className="grid grid-cols-1 gap-4 border-b border-[var(--border)] py-3 sm:grid-cols-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                        Supplier / Counterparty
+                      </div>
+                      <div className="mt-0.5 text-[13px] font-medium text-[var(--ink)]">
+                        {supplier.name ?? "—"}
+                      </div>
+                      {(supplier.bin || supplier.iban) && (
+                        <div className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                          {supplier.bin ? <span>BIN/IIN {supplier.bin}</span> : null}
+                          {supplier.iban ? <span>IBAN {supplier.iban}</span> : null}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                        Buyer / Customer
+                      </div>
+                      <div className="mt-0.5 text-[13px] font-medium text-[var(--ink)]">
+                        {buyer.name ?? "—"}
+                      </div>
+                      {(buyer.bin || buyer.iban) && (
+                        <div className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                          {buyer.bin ? <span>BIN/IIN {buyer.bin}</span> : null}
+                          {buyer.iban ? <span>IBAN {buyer.iban}</span> : null}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Line Items Accounting Table */}
+            {lineItems.length > 0 && (
+              <section>
+                <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                  Line Items ({lineItems.length})
+                </h3>
+                <div className="overflow-x-auto border-y border-[var(--border)]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--ink-secondary)]">
+                      <tr>
+                        <th className="py-2 pr-4">Description</th>
+                        <th className="px-3 py-2 text-right">Qty</th>
+                        <th className="px-3 py-2 text-right">Unit Price</th>
+                        <th className="py-2 pl-3 text-right">Line Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {lineItems.map((item, idx) => (
+                        <tr key={idx} className="hover:bg-[var(--surface-subtle)]">
+                          <td className="py-2.5 pr-4 text-[var(--ink)]">
+                            {String(item.description ?? "—")}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
+                            {String(item.quantity ?? "—")}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
+                            {formatMoney(item.unit_price)}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right font-mono text-[12px] font-medium text-[var(--ink)] tabular-nums">
+                            {formatMoney(item.line_total)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              </div>
+              </section>
+            )}
+
+            {/* PII Masking Ledger */}
+            {piiEntries.length > 0 && (
+              <section className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border)] pb-4 text-[12px]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--brand)]" strokeWidth={1.75} />
+                  PII masked before LLM &amp; RAG:
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {piiEntries.map(([key, count]) => (
+                    <span
+                      key={key}
+                      className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink)] tabular-nums"
+                    >
+                      {key}: {count}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Evidence Spans */}
+            {evidenceEntries.length > 0 && (
+              <section>
+                <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                  PII-Safe Field Evidence
+                </h3>
+                <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                  {evidenceEntries.slice(0, 10).map(([field, ev]) => (
+                    <li
+                      key={field}
+                      className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[12px] font-semibold text-[var(--brand-ink)]">
+                            {field}
+                          </span>
+                          {ev.source_page ? (
+                            <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                              p.{String(ev.source_page)}
+                            </span>
+                          ) : null}
+                        </div>
+                        {ev.source_text ? (
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-secondary)]">
+                            “{String(ev.source_text)}”
+                          </p>
+                        ) : null}
+                      </div>
+                      <StatusBadge value={String(ev.status ?? "")} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
           </div>
         )}
 
         {tab === "review" && (
-          <div className="space-y-4">
-            <form
-              onSubmit={handleReviewSubmit}
-              className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-4"
-            >
-              <div className="grid grid-cols-3 gap-2">
-                {(["approved", "edited", "rejected"] as const).map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => setDecision(opt)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-medium capitalize transition ${
-                      decision === opt
-                        ? "border-teal-500/50 bg-teal-500/20 text-teal-200"
-                        : "border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block text-xs text-slate-400">
-                  Reviewer
-                  <input
-                    value={reviewer}
-                    onChange={(e) => setReviewer(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-teal-500 focus:outline-none"
-                  />
-                </label>
-                {decision === "edited" && (
-                  <label className="block text-xs text-slate-400">
-                    Override total_amount
+          <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
+            {/* Audit Decision Form */}
+            <section className="xl:col-span-6">
+              <h3 className="border-b border-[var(--border)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                Human-in-the-Loop Decision
+              </h3>
+
+              {doc.human_review_decision && (
+                <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--ink-secondary)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-[var(--ink)]">Current audit stamp</span>
+                    <StatusBadge value={doc.human_review_decision} />
+                  </div>
+                  <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                    {doc.reviewed_by ?? "unknown"} · {formatDateTime(doc.reviewed_at)}
+                  </p>
+                  {doc.review_notes ? (
+                    <p className="mt-1 text-[var(--ink-secondary)]">{doc.review_notes}</p>
+                  ) : null}
+                </div>
+              )}
+
+              <form onSubmit={handleReviewSubmit} className="mt-4 space-y-4">
+                <fieldset>
+                  <legend className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                    Decision
+                  </legend>
+                  <div className="mt-1.5 grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: "approved", label: "Approve" },
+                        { id: "edited", label: "Edit & Override" },
+                        { id: "rejected", label: "Reject" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = decision === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDecision(opt.id)}
+                          aria-pressed={active}
+                          className={`rounded-md border px-3 py-2 text-[12px] font-medium transition-colors duration-150 ${
+                            active
+                              ? "border-[var(--brand)] bg-[var(--brand-wash)] text-[var(--brand-ink)]"
+                              : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block text-[12px] font-medium text-[var(--ink-secondary)]">
+                    Reviewer
                     <input
-                      value={totalOverride}
-                      onChange={(e) => setTotalOverride(e.target.value)}
-                      placeholder="e.g. 112000.00"
-                      className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white focus:border-teal-500 focus:outline-none"
+                      value={reviewer}
+                      onChange={(e) => setReviewer(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] focus:border-[var(--brand)] focus:outline-none"
                     />
                   </label>
-                )}
-              </div>
-              <label className="block text-xs text-slate-400">
-                Audit notes
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional compliance review notes..."
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-teal-500 focus:outline-none"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={reviewBusy}
-                className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
-              >
-                {reviewBusy ? "Saving..." : "Submit Audit Decision"}
-              </button>
-              {reviewMsg && <p className="text-xs text-teal-300">{reviewMsg}</p>}
-            </form>
+                  {decision === "edited" && (
+                    <label className="block text-[12px] font-medium text-[var(--ink-secondary)]">
+                      Override total amount
+                      <input
+                        value={totalOverride}
+                        onChange={(e) => setTotalOverride(e.target.value)}
+                        placeholder="e.g. 6065920.00"
+                        className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-[13px] text-[var(--ink)] tabular-nums focus:border-[var(--brand)] focus:outline-none"
+                      />
+                    </label>
+                  )}
+                </div>
 
-            <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <label className="block text-[12px] font-medium text-[var(--ink-secondary)]">
+                  Audit notes
+                  <textarea
+                    rows={3}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Record compliance justification or discrepancy resolution..."
+                    className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] focus:border-[var(--brand)] focus:outline-none"
+                  />
+                </label>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={reviewBusy}
+                    className="rounded-md bg-[var(--brand)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    {reviewBusy ? "Saving..." : "Submit Audit Decision"}
+                  </button>
+                  {reviewMsg && (
+                    <p
+                      className={`text-[12px] font-medium ${
+                        reviewMsg.kind === "ok"
+                          ? "text-[var(--ok-ink)]"
+                          : "text-[var(--danger-ink)]"
+                      }`}
+                    >
+                      {reviewMsg.text}
+                    </p>
+                  )}
+                </div>
+              </form>
+            </section>
+
+            {/* Immutable Extraction Runs Table */}
+            <section className="xl:col-span-6">
+              <h3 className="border-b border-[var(--border)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
                 Immutable Extraction Runs ({doc.extraction_runs.length})
               </h3>
-              <div className="space-y-2">
-                {doc.extraction_runs.map((run, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-white">
-                        v{run.run_version} · {run.provider} / {run.model}
-                      </span>
-                      <span className="font-mono text-slate-400">
-                        {Math.round(run.latency_ms)} ms · {run.prompt_tokens + run.completion_tokens}{" "}
-                        tok
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+              {doc.extraction_runs.length === 0 ? (
+                <p className="mt-3 text-[13px] text-[var(--ink-muted)]">
+                  No LLM extraction runs recorded for this document.
+                </p>
+              ) : (
+                <div className="mt-2 overflow-x-auto border-b border-[var(--border)]">
+                  <table className="w-full text-left text-[12px]">
+                    <thead className="border-b border-[var(--border)] text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--ink-muted)]">
+                      <tr>
+                        <th className="py-2 pr-3">Ver</th>
+                        <th className="px-2 py-2">Model</th>
+                        <th className="px-2 py-2 text-right">Latency</th>
+                        <th className="py-2 pl-2 text-right">Tokens</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)] font-mono tabular-nums">
+                      {doc.extraction_runs.map((run, idx) => (
+                        <tr key={idx}>
+                          <td className="py-2.5 pr-3 text-[var(--ink)]">v{run.run_version}</td>
+                          <td className="px-2 py-2.5 text-[var(--ink-secondary)]">
+                            {run.provider}/{run.model}
+                          </td>
+                          <td className="px-2 py-2.5 text-right text-[var(--ink)]">
+                            {Math.round(run.latency_ms)} ms
+                          </td>
+                          <td className="py-2.5 pl-2 text-right text-[var(--ink-secondary)]">
+                            {run.prompt_tokens + run.completion_tokens}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="mt-2 text-[11px] text-[var(--ink-muted)]">
+                Original model output rows stay immutable; human overrides are stored separately in
+                the audit record.
+              </p>
+            </section>
           </div>
         )}
 
         {tab === "qa" && (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex gap-2">
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleAsk()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && doc.status === "processed" && !qaBusy) {
+                      void handleAsk();
+                    }
+                  }}
                   placeholder="Ask about amounts, dates, penalties, VAT (RU / KK / EN)..."
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-teal-500 focus:outline-none"
+                  aria-label="Ask a question about this document"
+                  className="flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand)] focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => handleAsk()}
+                  onClick={() => void handleAsk()}
                   disabled={qaBusy || doc.status !== "processed"}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--brand)] px-4 py-2.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {qaBusy ? "Searching..." : "Ask"}
+                  <CornerDownLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {qaBusy ? "Searching..." : "Ask Document"}
                 </button>
               </div>
+
               <div className="flex flex-wrap gap-1.5">
                 {QUICK_QUESTIONS.map((q) => (
                   <button
                     key={q}
                     type="button"
                     disabled={qaBusy || doc.status !== "processed"}
-                    onClick={() => handleAsk(q)}
-                    className="rounded-full border border-slate-700 bg-slate-800/70 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-teal-500/50 hover:text-teal-200 disabled:opacity-40"
+                    onClick={() => void handleAsk(q)}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1 text-[12px] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--brand)] hover:text-[var(--brand-ink)] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {q}
                   </button>
                 ))}
               </div>
+
               {doc.status !== "processed" && (
-                <p className="text-xs text-amber-300">
-                  RAG Q&amp;A is only available for documents with status &ldquo;processed&rdquo;.
+                <p className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] text-[var(--warn-ink)]">
+                  Hybrid RAG Q&amp;A is enabled only for documents with status “Processed”.
                 </p>
               )}
+
               {qaError && (
-                <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-200">
+                <div
+                  className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12px] text-[var(--danger-ink)]"
+                  role="alert"
+                >
                   {qaError}
                 </div>
               )}
             </div>
 
-            <div className="space-y-3">
-              {qaHistory.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-white">Q: {item.question}</span>
-                    <div className="flex gap-1.5">
-                      <Badge value={item.answered ? "processed" : "quarantined"} label="answer" />
-                      <Badge value={item.retrieval_mode} />
-                      <span className="font-mono text-[10px] text-slate-400">
-                        {Math.round(item.latency_ms)} ms
-                      </span>
+            {qaHistory.length === 0 ? (
+              <div className="border-t border-[var(--border)] pt-6 text-[13px] text-[var(--ink-muted)]">
+                <p className="max-w-[65ch]">
+                  Ask a question above or choose a preset prompt. Answers use hybrid pgvector +
+                  lexical retrieval with deterministic quote verification and refuse when the
+                  document has no supporting evidence.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+                {qaHistory.map((item, idx) => (
+                  <section key={idx} className="py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-[13px] font-semibold text-[var(--ink)]">
+                        {item.question}
+                      </h4>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusBadge value={item.answered ? "grounded" : "refused"} />
+                        <StatusBadge value={item.retrieval_mode} />
+                        <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                          {Math.round(item.latency_ms)} ms
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  <p className="text-xs leading-relaxed text-slate-200">{item.answer}</p>
-                  {item.citations.length > 0 && (
-                    <div className="space-y-1 border-t border-slate-800 pt-2">
-                      {item.citations.map((cit, cIdx) => (
-                        <div
-                          key={cIdx}
-                          className="rounded-md bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-300"
-                        >
-                          <span className="font-semibold text-teal-300">
-                            p.{cit.page_number}
-                            {cit.section_heading ? ` · ${cit.section_heading}` : ""}
-                          </span>
-                          : “{cit.quote}”
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+
+                    <p className="mt-2 max-w-[70ch] text-[14px] leading-relaxed text-[var(--ink)]">
+                      {item.answer}
+                    </p>
+
+                    {item.citations.length > 0 && (
+                      <ul className="mt-3 space-y-2">
+                        {item.citations.map((cit, cIdx) => (
+                          <li
+                            key={cIdx}
+                            className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-[12px]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--brand-ink)] tabular-nums">
+                              <span>
+                                p.{cit.page_number}
+                                {cit.section_heading ? ` · ${cit.section_heading}` : ""}
+                              </span>
+                              <span className="text-[var(--ink-muted)]">
+                                rrf {cit.rrf_score.toFixed(3)}
+                              </span>
+                            </div>
+                            <blockquote className="mt-1 text-[var(--ink-secondary)]">
+                              “{cit.quote}”
+                            </blockquote>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }

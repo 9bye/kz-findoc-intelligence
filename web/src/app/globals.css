@@ -1,13 +1,128 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
+@theme inline {
+  --font-sans: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: var(--font-source-serif-4), Georgia, Cambria, "Times New Roman", serif;
 }
 
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --canvas: #f5f3ee;
+  --surface: #ffffff;
+  --surface-subtle: #faf9f6;
+  --rail: #ece9e0;
+  --rail-hover: #e3dfd4;
+
+  /* Hairlines */
+  --border: #ddd8cc;
+  --border-strong: #c9c2b3;
+
+  /* Text hierarchy */
+  --ink: #12161b;
+  --ink-secondary: #4a545e;
+  --ink-muted: #5f6973;
+
+  /* Sovereign Pine-Emerald brand accent */
+  --brand: #0d5c4b;
+  --brand-hover: #09473a;
+  --brand-wash: #e6f2ee;
+  --brand-ink: #0b473a;
+  --brand-border: #a8d4c6;
+
+  /* Semantic status palette */
+  --ok-ink: #0e6647;
+  --ok-bg: #e7f4ee;
+  --ok-border: #b9dfcd;
+
+  --warn-ink: #8f4b00;
+  --warn-bg: #fcf2e1;
+  --warn-border: #ebcd9d;
+
+  --danger-ink: #a12028;
+  --danger-bg: #fbeaeb;
+  --danger-border: #eabac0;
+
+  --info-ink: #1a4e8a;
+  --info-bg: #e9f1fa;
+  --info-border: #bdd4ee;
+
+  --neutral-ink: #434d57;
+  --neutral-bg: #efece5;
+  --neutral-border: #d5cfc1;
+}
+
+html,
 body {
-  font-family:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-image:
-    radial-gradient(circle at 15% 10%, rgba(15, 157, 138, 0.14), transparent 36%),
-    radial-gradient(circle at 85% 0%, rgba(37, 99, 235, 0.14), transparent 34%);
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+::selection {
+  background-color: var(--brand-wash);
+  color: var(--brand-ink);
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--brand);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle archival scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #a9a190;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
