@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   CornerDownLeft,
   ShieldAlert,
+  Trash2,
 } from "lucide-react";
 import {
   askDocumentQA,
+  deleteDocument,
   submitReview,
   type ContractQAResponse,
   type DocumentDetail,
@@ -43,10 +45,17 @@ function formatVatMode(raw: unknown): string {
   if (raw === null || raw === undefined || raw === "") return "—";
   const key = String(raw).toLowerCase();
   const labels: Record<string, string> = {
+    standard_16: "Standard 16%",
+    included_16: "Included 16%",
     standard_12: "Standard 12%",
     included_12: "Included 12%",
+    standard_10: "Reduced 10%",
+    included_10: "Included 10%",
+    standard_5: "Reduced 5%",
+    included_5: "Included 5%",
     zero_0: "0% VAT",
     exempt: "Exempt",
+    other_tax: "Other tax",
   };
   return labels[key] ?? String(raw);
 }
@@ -77,6 +86,7 @@ export function DocumentInspector({
   activeTab,
   onTabChange,
   onUpdated,
+  onDeleted,
   onRequestUpload,
   retryBusy,
 }: {
@@ -84,6 +94,7 @@ export function DocumentInspector({
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   onUpdated: (updated: DocumentDetail) => void;
+  onDeleted?: (documentId: string, filename: string) => void;
   onRequestUpload: () => void;
   retryBusy: boolean;
 }) {
@@ -93,6 +104,9 @@ export function DocumentInspector({
   const [totalOverride, setTotalOverride] = useState("");
   const [reviewMsg, setReviewMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [question, setQuestion] = useState("");
   const [qaBusy, setQaBusy] = useState(false);
@@ -106,6 +120,8 @@ export function DocumentInspector({
     setReviewMsg(null);
     setTotalOverride("");
     setNotes("");
+    setConfirmDelete(false);
+    setDeleteError(null);
     if (doc.human_review_decision === "rejected") {
       setDecision("rejected");
     } else if (doc.human_review_decision === "edited") {
@@ -114,6 +130,20 @@ export function DocumentInspector({
       setDecision("approved");
     }
   }, [doc.document_id, doc.human_review_decision]);
+
+  async function handleConfirmDelete() {
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteDocument(doc.document_id);
+      setConfirmDelete(false);
+      onDeleted?.(doc.document_id, doc.filename);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete document.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const extracted = doc.extracted ?? {};
   const currency = extracted.currency;
@@ -212,8 +242,46 @@ export function DocumentInspector({
             {doc.human_review_decision ? (
               <StatusBadge value={doc.human_review_decision} prefix="Audit:" />
             ) : null}
+            {confirmDelete ? (
+              <div className="ml-1 inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmDelete()}
+                  disabled={deleteBusy}
+                  className="inline-flex h-7 items-center rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 text-[11px] font-medium text-[var(--danger-ink)] transition-colors duration-150 hover:opacity-90 disabled:opacity-55"
+                >
+                  {deleteBusy ? "Deleting…" : "Confirm delete"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    setDeleteError(null);
+                  }}
+                  disabled={deleteBusy}
+                  className="inline-flex h-7 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[11px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                aria-label="Delete document"
+                title="Delete document"
+                className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] transition-colors duration-150 hover:border-[var(--danger-border)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-ink)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            )}
           </div>
         </div>
+        {deleteError ? (
+          <p className="mt-2 text-[12px] font-medium text-[var(--danger-ink)]" role="alert">
+            {deleteError}
+          </p>
+        ) : null}
       </header>
 
       {/* Monochrome Pipeline Stepper */}

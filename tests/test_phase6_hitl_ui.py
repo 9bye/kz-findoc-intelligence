@@ -1,6 +1,5 @@
-"""Phase 6 tests: Alembic 0004, HITL review API, metrics summary, ApiClient, and bbox overlay."""
+"""Phase 6 tests: Alembic 0004, HITL review API, and metrics summary."""
 
-import json
 import random
 from datetime import date
 from decimal import Decimal
@@ -8,9 +7,7 @@ from io import BytesIO
 from pathlib import Path
 
 import httpx
-import pytest
 from alembic.config import Config
-from fastapi.testclient import TestClient
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from sqlalchemy import create_engine, inspect
@@ -22,8 +19,6 @@ from invoice_intelligence.extractor import LLMExtractor
 from invoice_intelligence.kz_rules import generate_valid_kz_bin_iin, generate_valid_kz_iban
 from invoice_intelligence.pipeline import InvoicePipeline
 from invoice_intelligence.schemas import Invoice, LineItem, Party
-from invoice_intelligence.ui.client import ApiClient, ApiClientError
-from invoice_intelligence.ui.visualizer import draw_evidence_bboxes
 
 
 def _make_pdf_bytes(lines: list[str]) -> bytes:
@@ -381,107 +376,3 @@ async def test_metrics_summary_endpoint_values(tmp_path: Path) -> None:
                 assert summary["ocr_applied_count"] == 0
     finally:
         mock_client.close()
-
-
-def test_api_client_end_to_end_against_asgi(tmp_path: Path) -> None:
-    inv = _sample_invoice()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "message": {"content": inv.model_dump_json()},
-                "prompt_eval_count": 150,
-                "eval_count": 80,
-            },
-        )
-
-    app, mock_client = _make_test_app(tmp_path, handler)
-    pdf_bytes = _make_pdf_bytes(
-        [
-            "INVOICE / Счет на оплату № INV-2026-0601 от 01.09.2026",
-            "Total: 112000.00 KZT",
-        ]
-    )
-    try:
-        with TestClient(app) as tc:
-            api = ApiClient(client=tc)
-            health = api.health()
-            assert health["status"] == "ok"
-
-            up = api.upload_document(pdf_bytes, "client_test.pdf", sync=True)
-            doc_id = up["document_id"]
-
-            listing = api.list_documents(document_type="invoice")
-            assert listing["total"] == 1
-
-            detail = api.get_document(doc_id)
-            assert detail["document_id"] == doc_id
-
-            reviewed = api.submit_review(
-                doc_id,
-                decision="edited",
-                reviewer="Analyst",
-                notes="Adjusted currency",
-                overrides={"currency": "EUR", "total_amount": Decimal("250.50")},
-            )
-            assert reviewed["human_review_decision"] == "edited"
-            assert reviewed["human_overrides"]["total_amount"] == "250.50"
-
-            metrics = api.get_metrics_summary()
-            assert metrics["total_documents"] == 1
-            assert metrics["human_reviewed_count"] == 1
-
-            with pytest.raises(ApiClientError) as exc_info:
-                api.get_document("nonexistent-doc-id")
-            assert exc_info.value.status_code == 404
-            assert json.dumps({"detail": exc_info.value.detail})
-    finally:
-        mock_client.close()
-
-
-def test_draw_evidence_bboxes_overlays_and_clamps() -> None:
-    pil_image = pytest.importorskip("PIL.Image")
-    base = pil_image.new("RGB", (400, 300), (255, 255, 255))
-    evidence = {
-        "total_amount": {
-            "field_name": "total_amount",
-            "source_page": 1,
-            "source_bbox": [50, 80, 200, 120],
-            "review_status": "auto_accepted",
-        },
-        "other_page_field": {
-            "field_name": "other_page_field",
-            "source_page": 2,
-            "source_bbox": [10, 10, 100, 50],
-            "review_status": "needs_review",
-        },
-        "clamped_field": {
-            "field_name": "clamped_field",
-            "source_page": 1,
-            "source_bbox": [-20, 260, 460, 340],
-            "review_status": "rejected",
-        },
-        "missing_bbox": {
-            "field_name": "missing_bbox",
-            "source_page": 1,
-            "source_bbox": None,
-            "review_status": "missing",
-        },
-        "degenerate_bbox": {
-            "field_name": "degenerate_bbox",
-            "source_page": 1,
-            "source_bbox": [100, 100, 100, 150],
-            "review_status": "ambiguous",
-        },
-    }
-
-    out, drawn = draw_evidence_bboxes(base, evidence, page_number=1)
-    assert out.size == (400, 300)
-    assert set(drawn) == {"total_amount", "clamped_field"}
-    # Original image must remain untouched
-    assert base.getpixel((100, 100)) == (255, 255, 255)
-    # Drawn box region must differ from pure white
-    assert out.getpixel((100, 100)) != (255, 255, 255)
-    # Outside both boxes remains white
-    assert out.getpixel((380, 20)) == (255, 255, 255)

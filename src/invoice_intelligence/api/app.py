@@ -20,7 +20,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from invoice_intelligence.api.rate_limit import SlidingWindowRateLimiter, extract_client_ip
+from invoice_intelligence.api.rate_limit import DatabaseRateLimiter, extract_client_ip
 from invoice_intelligence.api.schemas import (
     ContractQARequest,
     DocumentChunksListResponse,
@@ -320,7 +320,7 @@ def create_app(
         app.state.embedder = runtime_embedder
         app.state.qa_engine = runtime_qa_engine
         app.state.repository = DocumentRepository()
-        app.state.rate_limiter = SlidingWindowRateLimiter()
+        app.state.rate_limiter = DatabaseRateLimiter()
         app.state.engine = engine
         app.state.session_factory = session_factory
         if auto_create_tables:
@@ -355,7 +355,7 @@ def create_app(
             CORSMiddleware,
             allow_origins=cors_list,
             allow_credentials=True,
-            allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["*"],
         )
 
@@ -389,8 +389,9 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
 
         if cfg.rate_limit_enabled:
-            limiter: SlidingWindowRateLimiter = request.app.state.rate_limiter
-            allowed, retry_after = limiter.check(
+            limiter: DatabaseRateLimiter = request.app.state.rate_limiter
+            allowed, retry_after = await limiter.check(
+                request.app.state.session_factory,
                 "upload",
                 extract_client_ip(request),
                 cfg.rate_limit_uploads_per_hour,
@@ -630,8 +631,9 @@ def create_app(
         session_factory = request.app.state.session_factory
 
         if cfg.rate_limit_enabled:
-            limiter: SlidingWindowRateLimiter = request.app.state.rate_limiter
-            allowed, retry_after = limiter.check(
+            limiter: DatabaseRateLimiter = request.app.state.rate_limiter
+            allowed, retry_after = await limiter.check(
+                request.app.state.session_factory,
                 "upload",
                 extract_client_ip(request),
                 cfg.rate_limit_uploads_per_hour,
@@ -772,6 +774,24 @@ def create_app(
                 detail=f"Document '{document_id}' not found.",
             )
         return _to_detail(record)
+
+    @app.delete(
+        "/documents/{document_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["documents"],
+    )
+    async def delete_document(request: Request, document_id: str) -> Response:
+        repo: DocumentRepository = request.app.state.repository
+        session_factory = request.app.state.session_factory
+        async with session_factory() as session:
+            deleted = await repo.delete_document(session, document_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Document '{document_id}' not found.",
+            )
+        logger.info("Deleted document_id=%s", document_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.patch(
         "/documents/{document_id}/review",
@@ -922,8 +942,9 @@ def create_app(
         qa_engine: ContractQAEngine = request.app.state.qa_engine
 
         if cfg.rate_limit_enabled:
-            limiter: SlidingWindowRateLimiter = request.app.state.rate_limiter
-            allowed, retry_after = limiter.check(
+            limiter: DatabaseRateLimiter = request.app.state.rate_limiter
+            allowed, retry_after = await limiter.check(
+                request.app.state.session_factory,
                 "qa",
                 extract_client_ip(request),
                 cfg.rate_limit_qa_per_hour,

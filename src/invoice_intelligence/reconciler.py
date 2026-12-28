@@ -85,7 +85,7 @@ _VAT_ZERO_RE = re.compile(
     re.I,
 )
 _VAT_ANY_RE = re.compile(r"\bндс\b|\bққс\b|\bvat\b|\bbtw\b|\btva\b|\bgst\b", re.I)
-_VAT_POS_RATE_RE = re.compile(r"(?:ндс|ққс|vat)[^\n]{0,20}\b(?:12|16|20|21)\s*%", re.I)
+_VAT_POS_RATE_RE = re.compile(r"(?:ндс|ққс|vat)[^\n]{0,20}\b(?:5|10|12|16|20|21)\s*%", re.I)
 
 _IBAN_RE = re.compile(r"^KZ\d{2}[A-Z0-9]{16}$")
 _BIC_RE = re.compile(r"^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$")

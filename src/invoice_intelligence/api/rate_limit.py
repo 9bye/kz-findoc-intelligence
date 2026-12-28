@@ -1,11 +1,16 @@
-"""Thread-safe in-memory sliding-window rate limiter for public demo deployments."""
+"""Sliding-window rate limiters (in-memory and DB-backed for serverless deployments)."""
 
 from collections import deque
+from datetime import UTC, datetime, timedelta
 from math import ceil
 from threading import Lock
 from time import monotonic
 
 from fastapi import Request
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from invoice_intelligence.db.models import RateLimitEventRecord
 
 
 class SlidingWindowRateLimiter:
@@ -57,3 +62,63 @@ def extract_client_ip(request: Request) -> str:
     if request.client is not None and request.client.host:
         return request.client.host
     return "unknown"
+
+
+class DatabaseRateLimiter:
+    """DB-backed sliding-window rate limiter shared across serverless instances."""
+
+    def __init__(self, window_seconds: float = 3600.0) -> None:
+        self._window_seconds = float(window_seconds)
+
+    async def check(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        bucket: str,
+        key: str,
+        limit: int,
+    ) -> tuple[bool, int]:
+        """Record an attempt if allowed; return ``(allowed, retry_after_seconds)``."""
+        now = datetime.now(UTC)
+        cutoff = now - timedelta(seconds=self._window_seconds)
+        safe_key = (key or "unknown")[:128]
+        safe_bucket = bucket[:32]
+
+        async with session_factory() as session:
+            await session.execute(
+                delete(RateLimitEventRecord).where(
+                    RateLimitEventRecord.bucket == safe_bucket,
+                    RateLimitEventRecord.client_key == safe_key,
+                    RateLimitEventRecord.created_at <= cutoff,
+                )
+            )
+            rows = list(
+                (
+                    await session.execute(
+                        select(RateLimitEventRecord.created_at)
+                        .where(
+                            RateLimitEventRecord.bucket == safe_bucket,
+                            RateLimitEventRecord.client_key == safe_key,
+                        )
+                        .order_by(RateLimitEventRecord.created_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if len(rows) >= limit:
+                oldest = rows[0]
+                if oldest.tzinfo is None:
+                    oldest = oldest.replace(tzinfo=UTC)
+                remaining = self._window_seconds - (now - oldest).total_seconds()
+                await session.commit()
+                return False, max(1, ceil(remaining))
+
+            session.add(
+                RateLimitEventRecord(
+                    bucket=safe_bucket,
+                    client_key=safe_key,
+                    created_at=now,
+                )
+            )
+            await session.commit()
+            return True, 0

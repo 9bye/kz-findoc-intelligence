@@ -1,8 +1,9 @@
 # Automated Invoice & Contract Intelligence Engine — технический обзор проекта
 
-> **Срез репозитория:** ветка `main`, тег **`v1.0.1-hygiene-core`**, коммит `69afc26` (28.12.2026).
+> **Срез репозитория:** ветка `feat/v1.4-cleanup-hardening` (подготовка релиза **`v1.4.0`**, базовый тег `v1.3.3-ui-contract-polish` / `6d9e2b4`, 28.12.2026).
+> **Живое демо:** [kz-findoc-intelligence.vercel.app](https://kz-findoc-intelligence.vercel.app) (Vercel Services + Neon Postgres `pgvector` + Gemini API).
 > **Автор:** Rauan Togyzbai · [github.com/9bye/kz-findoc-intelligence](https://github.com/9bye/kz-findoc-intelligence)
-> **PDF-версия:** [`PROJECT_REPORT_RU.pdf`](PROJECT_REPORT_RU.pdf) (16 страниц A4 landscape, с закладками и метаданными).
+> **PDF-версия:** [`PROJECT_REPORT_RU.pdf`](PROJECT_REPORT_RU.pdf) (исторический срез `v1.0.1-hygiene-core`, 16 страниц A4 landscape).
 > **Связанные отчёты:** [`model_benchmark.md`](model_benchmark.md) · [`rag_benchmark.md`](rag_benchmark.md) · [`README.md`](README.md).
 
 Документ описывает **фактическое состояние** проекта на релизе `v1.0.1-hygiene-core` (Phases 0–7): 10-этапную архитектуру, безопасность и приватность, Golden Set v3, 5-модельный бенчмарк локальных LLM на 4 GiB VRAM, DirectML GPU OCR с subprocess-изоляцией, dev-наборы OOD S1/S2, два слепых lockbox-теста Blind `Sample 3` / Blind `Sample 4`, Phase 7 `pgvector` Hybrid RAG + Grounded Contract Q&A и 4 универсальных фикса `v1.0.1`. Непроверенные на живом Docker PG16 пути и опциональный бэклог явно отделены от подтверждённых результатов.
@@ -237,32 +238,46 @@
 
 ---
 
-## 12. Роадмап
+## 12. Роадмап и обновление Phase 8 (`v1.1.0` → `v1.4.0`)
 
 ![Роадмап проекта: Phases 0–7 и v1.0.1 выполнены, бэклог опционален](assets/roadmap.png)
 
-- **Done (`v0.2.0` → `v1.0.1-hygiene-core`):** Phases 0–7 полностью реализованы, покрыты тестами и опубликованы в `main` (KZ-комплаенс, Golden Set, FastAPI + PG16 + Alembic `0005`, Router, Windowing, RapidOCR GPU subprocess, Anti-Overfit Reconciler, Evidence + HITL UI, Blind S3/S4, `pgvector` Hybrid RAG, `v1.0.1` hygiene).
-- **Optional Backlog:** живой прогон `pgvector/pgvector:pg16` в Docker, multi-document PDF splitting, nullable `Invoice` для бланков, `ARQ`/`Celery` + `Redis` и косметическая полировка Streamlit UI.
+- **Done (`v0.2.0` → `v1.0.1-hygiene-core`):** Phases 0–7 полностью реализованы, покрыты тестами и опубликованы в `main` (KZ-комплаенс, Golden Set, FastAPI + PG16 + Alembic `0005`, Router, Windowing, RapidOCR GPU subprocess, Anti-Overfit Reconciler, Evidence + HITL, Blind S3/S4, `pgvector` Hybrid RAG, `v1.0.1` hygiene).
+- **Done (`v1.1.0` → `v1.4.0`, Phase 8 — Live Web Demo & Hardening):**
+  - Деплой **Vercel Services** ([`vercel.json`](../vercel.json)): фронтенд **Next.js 16** (`web/`) + бэкенд **FastAPI Python 3.12** (`api/index.py`) в одном проекте с **Neon Serverless Postgres (`pgvector`)** и **Gemini API** (`gemini-3.5-flash-lite` + fallback-цепочка + `gemini-embedding-001` для RAG; `PII_MASKING_ENABLED=true`).
+  - Безопасные автомиграции Neon (`DATABASE_URL_UNPOOLED`, `to_regclass`-проверка, `AUTOCOMMIT`, `statement_cache_size=0` для pooler).
+  - Полный отказ от Streamlit (`src/invoice_intelligence/ui/`) и переход на **Monochrome + KZ Sky-Cobalt** аудит-интерфейс (`web/`, Light/Dark тема, `AbortController`-защита от гонок запросов, индикаторы `Discrepancy`, `DELETE /documents/{id}` с 2-шаговым подтверждением).
+  - **Межинстансный DB-backed Rate Limiter** (`Alembic 0006`, таблица `rate_limit_events`), заменивший in-memory ограничитель для serverless-среды.
+  - **Актуализация ставок НДС РК 2026+** (Закон № 214-VIII ЗРК с 01.01.2026): стандартная `16%` (`standard_16` / `included_16`), льготные `10%` и `5%`, плюс обратная совместимость с исторической `12%`.
+  - **Лёгкий frontend CI:** `Vitest` + `React Testing Library` (`web/src/test/workbench.test.tsx`) в GitHub Actions (`web-check`).
+- **Optional Backlog:** живой прогон `pgvector/pgvector:pg16` в Docker, мультимодальный Vision-fallback для сканов на Vercel, multi-document PDF splitting, nullable `Invoice` для бланков и контролируемый A/B-тест двухпроходного извлечения длинных таблиц (`kz_03`).
 
 ---
 
 ## 13. Запуск и воспроизводимость
 
 ```bash
-# 1. Окружение (DirectML GPU OCR + Streamlit UI) и проверки
-uv sync --dev --extra ocr-dml --extra ui
+# 1. Python-окружение (DirectML GPU OCR опционально) и проверки
+uv sync --dev --extra ocr-dml
 uv run ruff check .
 uv run pytest -q
 
-# 2. Локальные модели Ollama (4 GiB VRAM)
+# 2. Next.js 16 веб-интерфейс и Vitest-тесты
+cd web
+npm ci
+npm run lint
+npm test
+npm run build
+cd ..
+
+# 3. Локальные модели Ollama (4 GiB VRAM)
 ollama pull qwen3:4b-instruct-2507-q4_K_M
 ollama pull bge-m3
 
-# 3. API (PostgreSQL 16 + pgvector) и Streamlit HITL UI
+# 4. API (PostgreSQL 16 + pgvector)
 docker compose up --build
-uv run streamlit run src/invoice_intelligence/ui/app.py
 
-# 4. Бенчмарки
+# 5. Бенчмарки
 uv run python scripts/benchmark_models.py
 uv run python scripts/eval_rag.py
 ```
@@ -294,7 +309,8 @@ uv run python docs/report-src/render_report.py
 | [`docs/model_benchmark.md`](model_benchmark.md) | Бенчмарк 5 локальных LLM (4 GiB VRAM) |
 | [`docs/rag_benchmark.md`](rag_benchmark.md) | Phase 7 Hybrid RAG (52 стр., RU+KK) |
 | [`docs/assets/`](assets/) | 8 иллюстраций (SVG + PNG @2x) |
-| `alembic/versions/0001–0005` | Схема БД PG16 + `pgvector` HNSW |
+| `alembic/versions/0001–0006` | Схема БД PG16 + `pgvector` HNSW + `rate_limit_events` |
+| `web/` | Next.js 16 Monochrome UI + Vitest тесты |
 | `tests/` (14 файлов) | CI: `99 passed` · Local: `102 passed` |
 | `reports/*.json` | Lockbox/eval JSON-отчёты (`.gitignore`) |
 

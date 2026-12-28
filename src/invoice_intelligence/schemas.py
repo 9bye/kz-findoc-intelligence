@@ -9,9 +9,14 @@ from pydantic import BaseModel, Field, field_validator
 
 Currency = Literal["KZT", "USD", "EUR", "RUB", "GBP", "INR", "CNY"]
 VatMode = Literal[
+    "standard_16",
+    "included_16",
     "standard_12",
     "included_12",
-    "included_16",
+    "standard_10",
+    "included_10",
+    "standard_5",
+    "included_5",
     "zero_0",
     "exempt",
     "other_tax",

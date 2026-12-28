@@ -52,10 +52,13 @@ SYSTEM_PROMPT = (
     "foreign IBAN), without Kbe, BIK, or KNP codes. Set null if absent.\n"
     "- Map currency to ISO-4217 code: KZT (тенге/теңге/KZT), USD ($/USD), EUR (€/EUR), "
     "RUB (₽/RUB), INR (Rs/INR), GBP (£/GBP), CNY (¥/CNY).\n"
-    "- Map VAT mode strictly:\n"
+    "- Map VAT mode strictly (KZ 2026 Tax Code: 16% standard, 5%/10% reduced, legacy 12%):\n"
+    "  * Additive 16% VAT ('Стоимость без НДС' + 'НДС 16%') -> 'standard_16'\n"
+    "  * 'В том числе НДС 16%' or inclusive non-zero 16% VAT -> 'included_16'\n"
     "  * Additive 12% VAT ('Стоимость без НДС' + 'НДС 12%') -> 'standard_12'\n"
     "  * 'В том числе НДС 12%' or inclusive non-zero 12% VAT -> 'included_12'\n"
-    "  * 'В том числе НДС 16%' or inclusive non-zero 16% VAT -> 'included_16'\n"
+    "  * Additive / inclusive 10% VAT (domestic periodicals) -> 'standard_10' / 'included_10'\n"
+    "  * Additive / inclusive 5% VAT (listed medicines/medical) -> 'standard_5' / 'included_5'\n"
     "  * Explicit 0% VAT rate ('НДС 0%', 'ҚҚС 0%', 'Tax 0%') -> 'zero_0'\n"
     "  * 'Без НДС' / 'НДС не облагается' / 'ҚҚС-сыз' or no VAT/tax on invoice -> 'exempt'\n"
     "  * Non-KZ VAT/GST/sales tax rates -> 'other_tax'\n"
@@ -95,8 +98,10 @@ CONTRACT_ACT_SYSTEM_PROMPT = (
     "put it in unit_price and set total_amount to null.\n"
     "- currency: KZT (тенге/теңге/₸), RUB (руб/российских рублей), USD ($/USD), EUR (€/EUR), "
     "GBP, INR, CNY, or null if unclear.\n"
-    "- vat_mode: standard_12 (additive 12%), included_12 (в том числе НДС 12%), "
-    "included_16 (в том числе НДС 16%), zero_0 (explicit 0% VAT / ставка НДС 0%), "
+    "- vat_mode: standard_16 (additive 16%, KZ 2026 standard), included_16 (в том числе НДС 16%), "
+    "standard_12 (additive 12%, legacy), included_12 (в том числе НДС 12%), "
+    "standard_10 / included_10 (10% reduced), standard_5 / included_5 (5% reduced), "
+    "zero_0 (explicit 0% VAT / ставка НДС 0%), "
     "exempt (Без НДС / НДС не облагается / ҚҚС-сыз), other_tax (foreign VAT/tax), "
     "or 'unknown' if VAT is not explicitly mentioned. Never assume included_12 by default.\n"
     "- supplier: Seller / Contractor / Поставщик / Исполнитель. "
@@ -138,9 +143,9 @@ _ROOT_FIELD_DESCRIPTIONS: dict[str, str] = {
     "delivery_date": "Дата поставки (YYYY-MM-DD) or null if absent",
     "due_date": "Срок оплаты / Due Date (YYYY-MM-DD) or null if absent",
     "vat_mode": (
-        "standard_12 for additive НДС 12%, included_12 for В том числе НДС 12%, "
-        "included_16 for В том числе НДС 16%, zero_0 for НДС 0%, exempt for Без НДС, "
-        "other_tax for foreign VAT/tax"
+        "standard_16/included_16 (KZ 2026 standard), standard_12/included_12 (legacy), "
+        "standard_10/included_10 (10% reduced), standard_5/included_5 (5% reduced), "
+        "zero_0 for НДС 0%, exempt for Без НДС, other_tax for foreign VAT/tax"
     ),
 }
 
@@ -169,7 +174,8 @@ _CONTRACT_FIELD_DESCRIPTIONS: dict[str, str] = {
     ),
     "unit_price": "Per-unit price if explicitly stated, otherwise null",
     "vat_mode": (
-        "standard_12, included_12, included_16, zero_0 (explicit 0%), "
+        "standard_16, included_16, standard_12, included_12, standard_10, included_10, "
+        "standard_5, included_5, zero_0 (explicit 0%), "
         "exempt (Без НДС / НДС не облагается / ҚҚС-сыз), "
         "other_tax, or unknown if VAT is not mentioned"
     ),

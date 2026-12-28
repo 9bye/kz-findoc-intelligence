@@ -74,7 +74,7 @@ jobs:
           platforms: linux/arm64
           push: true
           build-args: |
-            INSTALL_EXTRAS=--extra ocr --extra ui
+            INSTALL_EXTRAS=--extra ocr
           tags: |
             ${{ steps.meta.outputs.image_name }}:latest
             ${{ steps.meta.outputs.image_name }}:${{ github.sha }}
@@ -112,7 +112,7 @@ jobs:
             printf '\nAPP_IMAGE=%s\n' "$TARGET_IMAGE" >> .env.prod
           fi
 
-          docker compose --env-file .env.prod -f docker-compose.prod.yml pull api ui
+          docker compose --env-file .env.prod -f docker-compose.prod.yml pull api
           docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans
 
           HEALTH_OK=0

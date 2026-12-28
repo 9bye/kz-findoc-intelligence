@@ -229,3 +229,21 @@ export async function askDocumentQA(
   });
   return parseJson<ContractQAResponse>(res);
 }
+
+export async function deleteDocument(documentId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/documents/${encodeURIComponent(documentId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    let detail = res.statusText || `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body && typeof body.detail === "string") {
+        detail = body.detail;
+      }
+    } catch {
+      // keep fallback detail
+    }
+    throw new Error(detail);
+  }
+}

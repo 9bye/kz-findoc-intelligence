@@ -189,13 +189,13 @@ def test_phase8_production_deployment_artifacts_sanity() -> None:
     compose_prod = (repo_root / "docker-compose.prod.yml").read_text(encoding="utf-8")
     assert "pgvector/pgvector:pg16" in compose_prod
     assert "caddy:2-alpine" in compose_prod
-    assert "INVOICE_API_URL: http://api:8000" in compose_prod
+    assert "streamlit" not in compose_prod
     assert "RATE_LIMIT_ENABLED" in compose_prod
     assert "127.0.0.1:8000:8000" in compose_prod
 
     caddyfile = (repo_root / "deploy" / "Caddyfile").read_text(encoding="utf-8")
     assert "reverse_proxy api:8000" in caddyfile
-    assert "reverse_proxy ui:8501" in caddyfile
+    assert "8501" not in caddyfile
     assert "X-Content-Type-Options" in caddyfile
 
     workflow = (repo_root / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
@@ -630,5 +630,157 @@ async def test_demo_seed_heals_failed_record(tmp_path: Path) -> None:
                 assert up2.json()["document_id"] == doc_id
                 assert up2.json()["status"] == "processed"
                 assert up2.json()["idempotent_replay"] is False
+    finally:
+        mock_http.close()
+
+
+def test_alembic_0006_rate_limit_events_round_trip_sqlite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from alembic.config import Config
+    from sqlalchemy import create_engine, inspect
+
+    from alembic import command
+
+    db_file = tmp_path / "alembic_0006.db"
+    async_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+    sync_url = f"sqlite:///{db_file.as_posix()}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", async_url)
+    monkeypatch.setenv("DATABASE_URL", async_url)
+
+    command.upgrade(cfg, "head")
+    eng = create_engine(sync_url)
+    try:
+        assert "rate_limit_events" in inspect(eng).get_table_names()
+    finally:
+        eng.dispose()
+
+    command.downgrade(cfg, "0005_document_chunks_pgvector")
+    eng = create_engine(sync_url)
+    try:
+        assert "rate_limit_events" not in inspect(eng).get_table_names()
+    finally:
+        eng.dispose()
+
+    command.upgrade(cfg, "head")
+    eng = create_engine(sync_url)
+    try:
+        assert "rate_limit_events" in inspect(eng).get_table_names()
+    finally:
+        eng.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delete_document_endpoint_and_cross_instance_db_rate_limiter(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "shared_serverless.db"
+    db_url = f"sqlite+aiosqlite:///{db_path.as_posix()}"
+    settings = Settings(
+        _env_file=None,
+        app_env="testing",
+        llm_provider="local",
+        database_url=db_url,
+        rag_enabled=False,
+        rate_limit_enabled=True,
+        rate_limit_uploads_per_hour=1,
+        rate_limit_qa_per_hour=1,
+    )
+
+    def _mock_ollama(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "invoice_number": "DEL-001",
+            "invoice_date": "2026-02-10",
+            "delivery_date": "2026-02-09",
+            "due_date": "2026-02-20",
+            "currency": "KZT",
+            "supplier": {
+                "name": "TOO Delete Test",
+                "bin_iin": "020950823971",
+                "iban": None,
+                "address": "Almaty",
+            },
+            "buyer": {
+                "name": "TOO Buyer",
+                "bin_iin": "190660252032",
+                "iban": None,
+                "address": "Astana",
+            },
+            "line_items": [
+                {
+                    "description": "Service",
+                    "quantity": "1",
+                    "unit_price": "100.00",
+                    "line_total": "100.00",
+                }
+            ],
+            "subtotal": "100.00",
+            "vat_mode": "standard_16",
+            "vat_amount": "16.00",
+            "total_amount": "116.00",
+        }
+        return httpx.Response(
+            status_code=200,
+            request=request,
+            json={
+                "message": {"content": json.dumps(payload)},
+                "prompt_eval_count": 50,
+                "eval_count": 30,
+            },
+        )
+
+    mock_http = httpx.Client(transport=httpx.MockTransport(_mock_ollama))
+    extractor = LLMExtractor(
+        settings=settings,
+        http_client=mock_http,
+        max_attempts=1,
+        retry_wait_seconds=0,
+    )
+    app1 = create_app(
+        settings=settings,
+        pipeline=InvoicePipeline(settings=settings, extractor=extractor),
+        auto_create_tables=True,
+    )
+    app2 = create_app(
+        settings=settings,
+        pipeline=InvoicePipeline(settings=settings, extractor=extractor),
+        auto_create_tables=False,
+    )
+    try:
+        async with app1.router.lifespan_context(app1), app2.router.lifespan_context(app2):
+            async with (
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app1), base_url="http://app1"
+                ) as c1,
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app2), base_url="http://app2"
+                ) as c2,
+            ):
+                pdf_bytes = _make_pdf_bytes(1, "Invoice DEL-001 116 KZT")
+                up = await c1.post(
+                    "/documents?sync=true",
+                    files={"file": ("del_001.pdf", pdf_bytes, "application/pdf")},
+                    headers={"X-Forwarded-For": "198.51.100.42"},
+                )
+                assert up.status_code == 201
+                doc_id = up.json()["document_id"]
+
+                # Second separate app instance sees the persisted DB quota and returns 429.
+                other_pdf = _make_pdf_bytes(1, "Other PDF")
+                blocked = await c2.post(
+                    "/documents?sync=true",
+                    files={"file": ("del_002.pdf", other_pdf, "application/pdf")},
+                    headers={"X-Forwarded-For": "198.51.100.42"},
+                )
+                assert blocked.status_code == 429
+                assert int(blocked.headers["retry-after"]) >= 1
+
+                # Delete document returns 204 and subsequent GET/DELETE return 404.
+                deleted = await c2.delete(f"/documents/{doc_id}")
+                assert deleted.status_code == 204
+                assert (await c2.get(f"/documents/{doc_id}")).status_code == 404
+                assert (await c2.delete(f"/documents/{doc_id}")).status_code == 404
     finally:
         mock_http.close()
