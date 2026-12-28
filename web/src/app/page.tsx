@@ -15,6 +15,19 @@ import {
 } from "@/lib/api";
 import { StatusBadge } from "@/components/Badge";
 import { DocumentInspector, type InspectorTab } from "@/components/DocumentInspector";
+import {
+  DEFAULT_LOCALE,
+  isLocale,
+  LOCALE_STORAGE_KEY,
+  MESSAGES,
+  type Locale,
+} from "@/lib/i18n";
+
+const LOCALE_OPTIONS: Array<{ id: Locale; short: string; label: string }> = [
+  { id: "kk", short: "KK", label: "Қазақша" },
+  { id: "ru", short: "RU", label: "Русский" },
+  { id: "en", short: "EN", label: "English" },
+];
 
 type SortMode = "action" | "newest";
 
@@ -64,7 +77,9 @@ export default function HomePage() {
   const [isDragging, setIsDragging] = useState(false);
   const [shieldOpen, setShieldOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const t = MESSAGES[locale];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const urlInitializedRef = useRef(false);
@@ -79,11 +94,32 @@ export default function HomePage() {
     setSelectedId(id);
   }, []);
 
-  // Sync theme state from DOM attribute set by anti-flash inline script.
+  // Sync theme and language preferences from localStorage.
   useEffect(() => {
     const current = document.documentElement.dataset.theme;
     setTheme(current === "dark" ? "dark" : "light");
+    try {
+      const savedLang = localStorage.getItem(LOCALE_STORAGE_KEY);
+      if (isLocale(savedLang)) {
+        setLocale(savedLang);
+        document.documentElement.lang = savedLang;
+      } else {
+        document.documentElement.lang = DEFAULT_LOCALE;
+      }
+    } catch {
+      document.documentElement.lang = DEFAULT_LOCALE;
+    }
   }, []);
+
+  function changeLocale(next: Locale) {
+    setLocale(next);
+    document.documentElement.lang = next;
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage failure
+    }
+  }
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -136,14 +172,14 @@ export default function HomePage() {
         } else if (fallbackId === undefined) {
           setBanner({
             kind: "err",
-            text: err instanceof Error ? err.message : "Failed to load document dossier.",
+            text: err instanceof Error ? err.message : t.banners.loadDossierError,
           });
         } else {
           setSelectedDoc(null);
         }
       }
     },
-    [selectIdState],
+    [selectIdState, t.banners.loadDossierError],
   );
 
   const refresh = useCallback(
@@ -202,7 +238,7 @@ export default function HomePage() {
           text:
             err instanceof Error
               ? err.message
-              : "Unable to reach the backend API. Retry in a moment.",
+              : t.banners.apiUnreachableError,
         });
       } finally {
         if (reqId === refreshSeqRef.current) {
@@ -210,7 +246,7 @@ export default function HomePage() {
         }
       }
     },
-    [statusFilter, typeFilter, selectIdState, loadDocumentDetail],
+    [statusFilter, typeFilter, selectIdState, loadDocumentDetail, t.banners.apiUnreachableError],
   );
 
   useEffect(() => {
@@ -296,14 +332,14 @@ export default function HomePage() {
     if (file.type && file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       setBanner({
         kind: "err",
-        text: "Only PDF files are supported. Choose a .pdf document and try again.",
+        text: t.banners.onlyPdfError,
       });
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
       setBanner({
         kind: "err",
-        text: "File exceeds the 4 MB upload limit. Compress or split the PDF before uploading.",
+        text: t.banners.fileTooLargeError,
       });
       return;
     }
@@ -311,18 +347,19 @@ export default function HomePage() {
     setBanner(null);
     try {
       const uploaded = await uploadPdfDocument(file);
+      const statusLabel = t.badges.labels[uploaded.status] ?? uploaded.status;
       setBanner({
         kind: "ok",
         text: uploaded.idempotent_replay
-          ? `Idempotent replay: ${file.name} (${uploaded.status}).`
-          : `Processed ${file.name} (${uploaded.status}).`,
+          ? t.banners.idempotentReplay(file.name, statusLabel)
+          : t.banners.processedFile(file.name, statusLabel),
       });
       await refresh(uploaded.document_id);
       syncUrl(uploaded.document_id, activeTab);
     } catch (err) {
       setBanner({
         kind: "err",
-        text: err instanceof Error ? err.message : "PDF upload failed. Please retry.",
+        text: err instanceof Error ? err.message : t.banners.uploadFailedError,
       });
     } finally {
       setBusy(false);
@@ -386,20 +423,20 @@ export default function HomePage() {
           {/* Inline compact telemetry (no 5-card grid) */}
           <div className="hidden items-center gap-4 border-l border-[var(--border)] pl-4 text-[12px] text-[var(--ink-secondary)] md:flex">
             <span className="font-mono text-[11px] tabular-nums">
-              {metrics ? `${metrics.total_documents} docs` : "—"}
+              {metrics ? t.topBar.docsCount(metrics.total_documents) : "—"}
             </span>
             {actionableCount > 0 ? (
               <span className="font-mono text-[11px] font-medium text-[var(--warn-ink)] tabular-nums">
-                {actionableCount} need attention
+                {t.topBar.needAttention(actionableCount)}
               </span>
             ) : metrics && metrics.total_documents > 0 ? (
               <span className="font-mono text-[11px] text-[var(--ok-ink)] tabular-nums">
-                all clear
+                {t.topBar.allClear}
               </span>
             ) : null}
             {metrics?.avg_llm_latency_ms ? (
               <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
-                avg {(metrics.avg_llm_latency_ms / 1000).toFixed(1)}s
+                {t.topBar.avgLatency((metrics.avg_llm_latency_ms / 1000).toFixed(1))}
               </span>
             ) : null}
             {health ? (
@@ -411,6 +448,34 @@ export default function HomePage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* Language Switcher: KK | RU | EN */}
+          <div
+            role="group"
+            aria-label={t.topBar.languageGroupLabel}
+            className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg)]"
+          >
+            {LOCALE_OPTIONS.map((opt) => {
+              const active = locale === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => changeLocale(opt.id)}
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  title={opt.label}
+                  className={`px-2 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                    active
+                      ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {opt.short}
+                </button>
+              );
+            })}
+          </div>
+
           {/* PII Shield Popover */}
           <div className="relative">
             <button
@@ -420,29 +485,26 @@ export default function HomePage() {
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
             >
               <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span className="hidden lg:inline">PII shield</span>
+              <span className="hidden lg:inline">{t.topBar.piiShield}</span>
             </button>
             {shieldOpen && (
               <div
                 role="dialog"
-                aria-label="Privacy and PII masking details"
+                aria-label={t.topBar.privacyDialogLabel}
                 className="fixed right-4 top-[60px] z-30 w-80 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-4 text-[12px] text-[var(--ink-secondary)] shadow-[0_8px_24px_rgba(9,9,11,0.14)] sm:right-6"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-semibold text-[var(--ink)]">Gemini Free Tier privacy</p>
+                  <p className="font-semibold text-[var(--ink)]">{t.topBar.privacyTitle}</p>
                   <button
                     type="button"
                     onClick={() => setShieldOpen(false)}
-                    aria-label="Close privacy details"
+                    aria-label={t.topBar.closePrivacy}
                     className="rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <p className="mt-1.5 leading-relaxed">
-                  Do not upload confidential production files. PII masking automatically redacts KZ
-                  BIN/IIN, IBAN, phone numbers, and emails before LLM and RAG embedding calls.
-                </p>
+                <p className="mt-1.5 leading-relaxed">{t.topBar.privacyBody}</p>
               </div>
             )}
           </div>
@@ -450,7 +512,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            aria-label={theme === "dark" ? t.topBar.switchToLight : t.topBar.switchToDark}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
           >
             {theme === "dark" ? (
@@ -474,13 +536,13 @@ export default function HomePage() {
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
           >
             <FileUp className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>{busy ? "Processing…" : "Upload PDF"}</span>
+            <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void refresh()}
-            aria-label="Refresh documents and metrics"
+            aria-label={t.topBar.refreshLabel}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
           >
             <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -502,7 +564,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setBanner(null)}
-            aria-label="Dismiss message"
+            aria-label={t.register.dismissMessage}
             className="rounded p-0.5 opacity-75 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
@@ -523,7 +585,7 @@ export default function HomePage() {
           className={`flex flex-col border-b border-[var(--border)] bg-[var(--bg-subtle)] lg:min-h-[calc(100vh-56px)] lg:border-b-0 lg:border-r ${
             isDragging ? "ring-2 ring-inset ring-[var(--accent)]" : ""
           }`}
-          aria-label="Document register"
+          aria-label={t.register.ariaLabel}
         >
           <div className="space-y-2 border-b border-[var(--border)] p-3">
             <div className="relative">
@@ -535,8 +597,8 @@ export default function HomePage() {
                 ref={searchInputRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search documents"
-                aria-label="Search documents"
+                placeholder={t.register.searchPlaceholder}
+                aria-label={t.register.searchAria}
                 className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] py-1.5 pl-8 pr-8 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
               />
               <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 sm:inline-flex">
@@ -548,35 +610,35 @@ export default function HomePage() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Filter by status"
+                aria-label={t.register.filterStatusAria}
                 className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
               >
-                <option value="">All status</option>
-                <option value="failed">Failed</option>
-                <option value="quarantined">Quarantined</option>
-                <option value="processing">Processing</option>
-                <option value="processed">Processed</option>
-                <option value="scanned_needs_ocr">Needs OCR</option>
+                <option value="">{t.register.allStatus}</option>
+                <option value="failed">{t.register.statusFailed}</option>
+                <option value="quarantined">{t.register.statusQuarantined}</option>
+                <option value="processing">{t.register.statusProcessing}</option>
+                <option value="processed">{t.register.statusProcessed}</option>
+                <option value="scanned_needs_ocr">{t.register.statusNeedsOcr}</option>
               </select>
               <select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                aria-label="Filter by document type"
+                aria-label={t.register.filterTypeAria}
                 className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
               >
-                <option value="">All types</option>
-                <option value="invoice">Invoice</option>
-                <option value="contract">Contract</option>
-                <option value="act">Act</option>
+                <option value="">{t.register.allTypes}</option>
+                <option value="invoice">{t.register.typeInvoice}</option>
+                <option value="contract">{t.register.typeContract}</option>
+                <option value="act">{t.register.typeAct}</option>
               </select>
               <select
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
-                aria-label="Sort documents"
+                aria-label={t.register.sortAria}
                 className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
               >
-                <option value="action">Action first</option>
-                <option value="newest">Newest</option>
+                <option value="action">{t.register.actionFirst}</option>
+                <option value="newest">{t.register.newest}</option>
               </select>
             </div>
           </div>
@@ -594,12 +656,10 @@ export default function HomePage() {
             ) : displayedDocs.length === 0 ? (
               <div className="p-4 text-[13px] text-[var(--ink-secondary)]">
                 <p className="font-semibold text-[var(--ink)]">
-                  {docs.length === 0 ? "No documents loaded" : "No matching documents"}
+                  {docs.length === 0 ? t.register.noDocsTitle : t.register.noMatchTitle}
                 </p>
                 <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-muted)]">
-                  {docs.length === 0
-                    ? "Drop a PDF (4 MB max) into this register or choose a file to start."
-                    : "Adjust search or filters to view other records."}
+                  {docs.length === 0 ? t.register.noDocsHint : t.register.noMatchHint}
                 </p>
                 {docs.length === 0 && (
                   <div className="mt-3 flex flex-col gap-2">
@@ -609,7 +669,7 @@ export default function HomePage() {
                       disabled={busy}
                       className="rounded-md bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
                     >
-                      Upload PDF (4 MB max)
+                      {t.register.uploadPdfMax}
                     </button>
                   </div>
                 )}
@@ -623,6 +683,9 @@ export default function HomePage() {
                     item.status === "processed" &&
                     item.is_valid === false &&
                     !item.human_review_decision;
+                  const docTypeDisplay = item.document_type
+                    ? (t.badges.labels[item.document_type] ?? item.document_type)
+                    : null;
                   return (
                     <li key={item.document_id}>
                       <button
@@ -645,7 +708,7 @@ export default function HomePage() {
                         </div>
                         <div className="mt-0.5 flex items-center justify-between gap-2 text-[12px] text-[var(--ink-secondary)]">
                           <span className="truncate">
-                            {item.supplier_name || item.document_type || "Unclassified"}
+                            {item.supplier_name || docTypeDisplay || t.register.unclassified}
                           </span>
                           {item.invoice_date ? (
                             <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -655,12 +718,16 @@ export default function HomePage() {
                         </div>
                         {(needsBadge || hasUnreviewedDiscrepancy || item.human_review_decision) && (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            {needsBadge ? <StatusBadge value={item.status} /> : null}
+                            {needsBadge ? <StatusBadge value={item.status} locale={locale} /> : null}
                             {hasUnreviewedDiscrepancy ? (
-                              <StatusBadge value="discrepancy" />
+                              <StatusBadge value="discrepancy" locale={locale} />
                             ) : null}
                             {item.human_review_decision ? (
-                              <StatusBadge value={item.human_review_decision} prefix="Audit:" />
+                              <StatusBadge
+                                value={item.human_review_decision}
+                                prefix={t.badges.auditPrefix}
+                                locale={locale}
+                              />
                             ) : null}
                           </div>
                         )}
@@ -674,7 +741,7 @@ export default function HomePage() {
         </aside>
 
         {/* Right Document Dossier */}
-        <section className="min-w-0 bg-[var(--bg)]" aria-label="Document dossier">
+        <section className="min-w-0 bg-[var(--bg)]" aria-label={t.emptyState.dossierAria}>
           {selectedDoc ? (
             <DocumentInspector
               doc={selectedDoc}
@@ -690,22 +757,21 @@ export default function HomePage() {
                   setSelectedDoc(null);
                   syncUrl(null, activeTab);
                 }
-                setBanner({ kind: "ok", text: `Deleted ${filename}.` });
+                setBanner({ kind: "ok", text: t.banners.deletedFile(filename) });
                 void refresh();
               }}
               onRequestUpload={() => fileInputRef.current?.click()}
               retryBusy={busy}
+              locale={locale}
             />
           ) : (
             <div className="flex h-full min-h-[460px] flex-col justify-center px-6 py-12 sm:px-12">
               <div className="max-w-xl">
                 <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
-                  Financial document compliance workbench
+                  {t.emptyState.title}
                 </h2>
                 <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
-                  Inspect invoice and contract extractions, check Kazakhstan BIN/IIN, IBAN, and
-                  KZ VAT (16% / 12% / 5% / 10%) math, log immutable HITL decisions, and query
-                  clauses with grounded Hybrid RAG.
+                  {t.emptyState.subtitle}
                 </p>
 
                 <div className="mt-6 flex flex-wrap gap-2.5">
@@ -715,7 +781,7 @@ export default function HomePage() {
                     disabled={busy}
                     className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
                   >
-                    Upload PDF (4 MB max)
+                    {t.emptyState.uploadPdfMax}
                   </button>
                 </div>
               </div>

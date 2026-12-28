@@ -79,10 +79,60 @@ function makeDetail(overrides: Partial<DocumentDetail> = {}): DocumentDetail {
   };
 }
 
-describe("KZ FinDoc workbench UI", () => {
+function mockWorkbenchApi(
+  fetchMock: ReturnType<typeof vi.fn<typeof fetch>>,
+  doc1: DocumentSummary,
+  doc2: DocumentSummary,
+) {
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "/api/health") {
+      return Response.json({
+        status: "ok",
+        provider: "openai",
+        model: "gemini-3.5-flash-lite",
+        app_env: "production",
+      });
+    }
+    if (url === "/api/metrics/summary") {
+      return Response.json({
+        total_documents: 2,
+        by_status: { processed: 2 },
+        by_document_type: { invoice: 2 },
+        by_review_status: {},
+        by_human_decision: {},
+        auto_accept_rate: 0.5,
+        validation_pass_rate: 0.5,
+        avg_llm_latency_ms: 1500,
+        avg_ocr_latency_ms: null,
+        total_estimated_cost_usd: 0,
+      });
+    }
+    if (url.startsWith("/api/documents?")) {
+      return Response.json({ total: 2, items: [doc1, doc2] });
+    }
+    if (url === "/api/documents/doc-1") {
+      return Response.json(makeDetail({ document_id: "doc-1", filename: doc1.filename }));
+    }
+    if (url === "/api/documents/doc-2") {
+      return Response.json(
+        makeDetail({
+          document_id: "doc-2",
+          filename: doc2.filename,
+          review_status: "auto_accepted",
+          validation_summary: { is_valid: true, discrepancy_count: 0, human_readable: "VALID" },
+        }),
+      );
+    }
+    return new Response(null, { status: 404 });
+  });
+}
+
+describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    localStorage.clear();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
   });
@@ -91,12 +141,12 @@ describe("KZ FinDoc workbench UI", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows Not run on PipelineRibbon when guardrail.is_safe is null", () => {
+  it("shows Не запускалась on PipelineRibbon when guardrail.is_safe is null (RU default)", () => {
     render(<PipelineRibbon doc={makeDetail()} />);
-    expect(screen.getByText("Not run")).toBeInTheDocument();
+    expect(screen.getByText("Не запускалась")).toBeInTheDocument();
   });
 
-  it("renders review_status badges, dates, 16% VAT, no false quarantine, review validation, and delete", async () => {
+  it("renders Russian review_status badges, dates, 16% VAT, no false quarantine, review validation, and delete", async () => {
     const onDeleted = vi.fn();
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
 
@@ -112,15 +162,15 @@ describe("KZ FinDoc workbench UI", () => {
       />,
     );
 
-    expect(screen.getByText("Auto-accepted")).toBeInTheDocument();
-    expect(screen.getByText("Standard 16%")).toBeInTheDocument();
+    expect(screen.getByText("Автопринято")).toBeInTheDocument();
+    expect(screen.getByText("НДС 16%")).toBeInTheDocument();
     expect(screen.getByText("2026-11-14")).toBeInTheDocument();
     expect(screen.getByText("2026-11-08")).toBeInTheDocument();
-    expect(screen.queryByText(/Guardrail quarantine/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/заблокирован службой безопасности/i)).not.toBeInTheDocument();
 
     // Two-step delete calls DELETE /api/documents/doc-1
-    fireEvent.click(screen.getByLabelText("Delete document"));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    fireEvent.click(screen.getByLabelText("Удалить документ"));
+    fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith("/api/documents/doc-1", { method: "DELETE" });
@@ -139,70 +189,27 @@ describe("KZ FinDoc workbench UI", () => {
         retryBusy={false}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Override total" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save audit decision" }));
+    fireEvent.click(screen.getByRole("button", { name: "Изменить сумму" }));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить решение" }));
     expect(
-      screen.getByText("Enter an override total amount before saving an edited decision."),
+      screen.getByText("Укажите новую итоговую сумму перед сохранением исправления."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("does not trigger list/health refetch loop on rapid document switching and renders Discrepancy badge", async () => {
+  it("does not trigger list/health refetch loop on rapid document switching and renders Расхождение badge", async () => {
     const doc1 = makeSummary({ document_id: "doc-1", filename: "first.pdf", is_valid: false });
     const doc2 = makeSummary({ document_id: "doc-2", filename: "second.pdf", is_valid: true });
-
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === "/api/health") {
-        return Response.json({
-          status: "ok",
-          provider: "openai",
-          model: "gemini-3.5-flash-lite",
-          app_env: "production",
-        });
-      }
-      if (url === "/api/metrics/summary") {
-        return Response.json({
-          total_documents: 2,
-          by_status: { processed: 2 },
-          by_document_type: { invoice: 2 },
-          by_review_status: {},
-          by_human_decision: {},
-          auto_accept_rate: 0.5,
-          validation_pass_rate: 0.5,
-          avg_llm_latency_ms: 1500,
-          avg_ocr_latency_ms: null,
-          total_estimated_cost_usd: 0,
-        });
-      }
-      if (url.startsWith("/api/documents?")) {
-        return Response.json({ total: 2, items: [doc1, doc2] });
-      }
-      if (url === "/api/documents/doc-1") {
-        return Response.json(makeDetail({ document_id: "doc-1", filename: "first.pdf" }));
-      }
-      if (url === "/api/documents/doc-2") {
-        return Response.json(
-          makeDetail({
-            document_id: "doc-2",
-            filename: "second.pdf",
-            review_status: "auto_accepted",
-            validation_summary: { is_valid: true, discrepancy_count: 0, human_readable: "VALID" },
-          }),
-        );
-      }
-      return new Response(null, { status: 404 });
-    });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
 
     render(<HomePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Discrepancy")).toBeInTheDocument();
+      expect(screen.getByText("Расхождение")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /first\.pdf/i })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /second\.pdf/i })).toBeInTheDocument();
     });
 
-    // Rapidly switch between documents
     fireEvent.click(screen.getByRole("button", { name: /second\.pdf/i }));
     fireEvent.click(screen.getByRole("button", { name: /first\.pdf/i }));
     fireEvent.click(screen.getByRole("button", { name: /second\.pdf/i }));
@@ -217,8 +224,32 @@ describe("KZ FinDoc workbench UI", () => {
     expect(listCalls).toHaveLength(1);
   });
 
-  it("explains VAT mismatch, date order, guardrail findings, and scanned PDFs in plain language", () => {
-    // 1. VAT_MISMATCH structured discrepancy with monetary delta
+  it("switches languages cleanly between RU, KK, and EN and persists to localStorage", async () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "first.pdf", is_valid: false });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "second.pdf", is_valid: true });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    render(<HomePage />);
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("Поиск документов")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Загрузить PDF" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Қазақша" }));
+    expect(screen.getByPlaceholderText("Құжаттарды іздеу")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "PDF жүктеу" })).toBeInTheDocument();
+    expect(localStorage.getItem("kz-findoc-lang")).toBe("kk");
+    expect(document.documentElement.lang).toBe("kk");
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByPlaceholderText("Search documents")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload PDF" })).toBeInTheDocument();
+    expect(localStorage.getItem("kz-findoc-lang")).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("explains VAT mismatch, date order, guardrail findings, and scanned PDFs in Russian", () => {
     const vatDoc = makeDetail({
       validation_summary: {
         is_valid: false,
@@ -245,13 +276,13 @@ describe("KZ FinDoc workbench UI", () => {
         onUpdated={vi.fn()}
         onRequestUpload={vi.fn()}
         retryBusy={false}
+        locale="ru"
       />,
     );
-    expect(screen.getByText("VAT amount mismatch")).toBeInTheDocument();
+    expect(screen.getByText("Ошибка суммы НДС")).toBeInTheDocument();
     expect(screen.getByText(/\+7\s500\.00\sKZT/)).toBeInTheDocument();
-    expect(screen.getByText(/Technical details/i)).toBeInTheDocument();
+    expect(screen.getByText("Технические детали")).toBeInTheDocument();
 
-    // 2. DATE_ORDER_INVALID parsed cleanly from legacy human_readable string
     rerender(
       <DocumentInspector
         doc={makeDetail({
@@ -267,14 +298,12 @@ describe("KZ FinDoc workbench UI", () => {
         onUpdated={vi.fn()}
         onRequestUpload={vi.fn()}
         retryBusy={false}
+        locale="ru"
       />,
     );
-    expect(
-      screen.getByText("Payment due date is earlier than invoice date"),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/8 days before the invoice was issued/i)).toBeInTheDocument();
+    expect(screen.getByText("Срок оплаты раньше даты счёта")).toBeInTheDocument();
+    expect(screen.getByText(/на 8 дней раньше/i)).toBeInTheDocument();
 
-    // 3. Guardrail quarantine explains prompt injection rules clearly
     rerender(
       <DocumentInspector
         doc={makeDetail({
@@ -292,14 +321,14 @@ describe("KZ FinDoc workbench UI", () => {
         onUpdated={vi.fn()}
         onRequestUpload={vi.fn()}
         retryBusy={false}
+        locale="ru"
       />,
     );
-    expect(screen.getByText("Document blocked for security")).toBeInTheDocument();
-    expect(screen.getByText(/Instruction override attempt/)).toBeInTheDocument();
-    expect(screen.getByText(/Amount tampering attempt/)).toBeInTheDocument();
-    expect(screen.getByText("Technical rule IDs")).toBeInTheDocument();
+    expect(screen.getByText("Документ заблокирован службой безопасности")).toBeInTheDocument();
+    expect(screen.getByText(/Попытка отменить инструкции ИИ/)).toBeInTheDocument();
+    expect(screen.getByText(/Попытка подмены суммы/)).toBeInTheDocument();
+    expect(screen.getByText("Технические коды правил")).toBeInTheDocument();
 
-    // 4. Scanned PDF explains OCR clearly without jargon
     rerender(
       <DocumentInspector
         doc={makeDetail({
@@ -314,8 +343,9 @@ describe("KZ FinDoc workbench UI", () => {
         onUpdated={vi.fn()}
         onRequestUpload={vi.fn()}
         retryBusy={false}
+        locale="ru"
       />,
     );
-    expect(screen.getByText("Scanned document requires OCR")).toBeInTheDocument();
+    expect(screen.getByText("Отсканированный документ — нужен OCR")).toBeInTheDocument();
   });
 });
