@@ -7,7 +7,6 @@ import {
   getHealth,
   getMetricsSummary,
   listDocuments,
-  seedDemoDocuments,
   uploadPdfDocument,
   type DocumentDetail,
   type DocumentSummary,
@@ -38,23 +37,15 @@ function formatCompactMoney(amount: string | null, currency: string | null): str
   return currency ? `${formatted} ${currency}` : formatted;
 }
 
-const DEMO_SCENARIOS = [
-  {
-    title: "Valid KZ ЭСФ",
-    note: "BIN/IIN, IBAN, and 12% VAT reconciliation pass.",
-  },
-  {
-    title: "VAT discrepancy",
-    note: "Deterministic audit flags mismatched subtotal and VAT math.",
-  },
-  {
-    title: "Prompt injection",
-    note: "Guardrail quarantines hostile PDF before any LLM call.",
-  },
-];
-
 function isValidTab(raw: string | null): raw is InspectorTab {
   return raw === "audit" || raw === "review" || raw === "qa";
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
 }
 
 export default function HomePage() {
@@ -77,6 +68,16 @@ export default function HomePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const urlInitializedRef = useRef(false);
+  const selectedIdRef = useRef<string | null>(null);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const refreshSeqRef = useRef(0);
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const detailSeqRef = useRef(0);
+
+  const selectIdState = useCallback((id: string | null) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+  }, []);
 
   // Sync theme state from DOM attribute set by anti-flash inline script.
   useEffect(() => {
@@ -109,18 +110,64 @@ export default function HomePage() {
     window.history.replaceState(null, "", nextUrl);
   }
 
+  const loadDocumentDetail = useCallback(
+    async (targetId: string, fallbackId?: string | null) => {
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+      const reqId = ++detailSeqRef.current;
+
+      try {
+        const detail = await getDocumentDetail(targetId, controller.signal);
+        if (controller.signal.aborted || reqId !== detailSeqRef.current) return;
+        setSelectedDoc(detail);
+      } catch (err) {
+        if (isAbortError(err) || reqId !== detailSeqRef.current) return;
+        if (fallbackId && fallbackId !== targetId) {
+          selectIdState(fallbackId);
+          try {
+            const detail = await getDocumentDetail(fallbackId, controller.signal);
+            if (controller.signal.aborted || reqId !== detailSeqRef.current) return;
+            setSelectedDoc(detail);
+          } catch (fallbackErr) {
+            if (isAbortError(fallbackErr) || reqId !== detailSeqRef.current) return;
+            setSelectedDoc(null);
+          }
+        } else if (fallbackId === undefined) {
+          setBanner({
+            kind: "err",
+            text: err instanceof Error ? err.message : "Failed to load document dossier.",
+          });
+        } else {
+          setSelectedDoc(null);
+        }
+      }
+    },
+    [selectIdState],
+  );
+
   const refresh = useCallback(
     async (preferId?: string) => {
+      refreshAbortRef.current?.abort();
+      const controller = new AbortController();
+      refreshAbortRef.current = controller;
+      const reqId = ++refreshSeqRef.current;
+
       try {
         const [h, m, list] = await Promise.all([
-          getHealth(),
-          getMetricsSummary(),
-          listDocuments({
-            status: statusFilter || undefined,
-            document_type: typeFilter || undefined,
-            limit: 50,
-          }),
+          getHealth(controller.signal),
+          getMetricsSummary(controller.signal),
+          listDocuments(
+            {
+              status: statusFilter || undefined,
+              document_type: typeFilter || undefined,
+              limit: 50,
+            },
+            controller.signal,
+          ),
         ]);
+        if (controller.signal.aborted || reqId !== refreshSeqRef.current) return;
+
         setHealth(h);
         setMetrics(m);
         setDocs(list.items);
@@ -137,27 +184,19 @@ export default function HomePage() {
         }
 
         const target =
-          preferId ?? urlDocId ?? selectedId ?? list.items[0]?.document_id ?? null;
+          preferId ?? urlDocId ?? selectedIdRef.current ?? list.items[0]?.document_id ?? null;
         if (target) {
-          setSelectedId(target);
-          try {
-            const detail = await getDocumentDetail(target);
-            setSelectedDoc(detail);
-          } catch {
-            const fallback = list.items[0]?.document_id ?? null;
-            if (fallback && fallback !== target) {
-              setSelectedId(fallback);
-              const detail = await getDocumentDetail(fallback);
-              setSelectedDoc(detail);
-            } else {
-              setSelectedDoc(null);
-            }
+          if (selectedIdRef.current !== target) {
+            selectIdState(target);
           }
+          await loadDocumentDetail(target, list.items[0]?.document_id ?? null);
         } else {
-          setSelectedId(null);
+          detailAbortRef.current?.abort();
+          selectIdState(null);
           setSelectedDoc(null);
         }
       } catch (err) {
+        if (isAbortError(err) || reqId !== refreshSeqRef.current) return;
         setBanner({
           kind: "err",
           text:
@@ -166,15 +205,24 @@ export default function HomePage() {
               : "Unable to reach the backend API. Retry in a moment.",
         });
       } finally {
-        setLoading(false);
+        if (reqId === refreshSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [selectedId, statusFilter, typeFilter],
+    [statusFilter, typeFilter, selectIdState, loadDocumentDetail],
   );
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
+    };
+  }, []);
 
   // Keyboard shortcuts: "/" focuses search, 1/2/3 switches dossier tabs.
   useEffect(() => {
@@ -189,18 +237,18 @@ export default function HomePage() {
         searchInputRef.current?.focus();
       } else if (e.key === "1") {
         setActiveTab("audit");
-        syncUrl(selectedId, "audit");
+        syncUrl(selectedIdRef.current, "audit");
       } else if (e.key === "2") {
         setActiveTab("review");
-        syncUrl(selectedId, "review");
+        syncUrl(selectedIdRef.current, "review");
       } else if (e.key === "3") {
         setActiveTab("qa");
-        syncUrl(selectedId, "qa");
+        syncUrl(selectedIdRef.current, "qa");
       }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [selectedId]);
+  }, []);
 
   const displayedDocs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -226,51 +274,15 @@ export default function HomePage() {
     return filtered;
   }, [docs, searchQuery, sortMode]);
 
-  async function handleSelect(id: string) {
-    setSelectedId(id);
+  function handleSelect(id: string) {
+    selectIdState(id);
     syncUrl(id, activeTab);
-    try {
-      const detail = await getDocumentDetail(id);
-      setSelectedDoc(detail);
-    } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Failed to load document dossier.",
-      });
-    }
+    void loadDocumentDetail(id);
   }
 
   function handleTabChange(tab: InspectorTab) {
     setActiveTab(tab);
     syncUrl(selectedId, tab);
-  }
-
-  async function handleSeedDemo() {
-    setBusy(true);
-    setBanner(null);
-    try {
-      const res = await seedDemoDocuments();
-      const healedCount = res.seeded.filter((s) => !s.idempotent_replay).length;
-      const failedCount = res.seeded.filter((s) => s.status === "failed").length;
-      const firstId = res.seeded[0]?.document_id;
-      setBanner({
-        kind: failedCount > 0 ? "err" : "ok",
-        text:
-          failedCount > 0
-            ? `Seeded ${res.total} demo samples (${failedCount} failed upstream; retry once Gemini recovers).`
-            : healedCount > 0
-              ? `Synced ${res.total} KZ compliance samples (${healedCount} processed).`
-              : `All ${res.total} KZ compliance samples are already up to date.`,
-      });
-      await refresh(firstId);
-    } catch (err) {
-      setBanner({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Failed to load KZ demo samples.",
-      });
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function handleUpload(file: File | null) {
@@ -440,15 +452,6 @@ export default function HomePage() {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleSeedDemo()}
-            disabled={busy}
-            className="hidden h-8 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-55 sm:inline-flex"
-          >
-            Load 3 KZ samples
-          </button>
-
           <input
             ref={fileInputRef}
             type="file"
@@ -587,26 +590,18 @@ export default function HomePage() {
                 </p>
                 <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-muted)]">
                   {docs.length === 0
-                    ? "Load the 3 built-in KZ compliance samples or drop a PDF (4 MB max) into this register."
+                    ? "Drop a PDF (4 MB max) into this register or choose a file to start."
                     : "Adjust search or filters to view other records."}
                 </p>
                 {docs.length === 0 && (
                   <div className="mt-3 flex flex-col gap-2">
                     <button
                       type="button"
-                      onClick={() => void handleSeedDemo()}
+                      onClick={() => fileInputRef.current?.click()}
                       disabled={busy}
                       className="rounded-md bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
                     >
-                      Load 3 KZ samples
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={busy}
-                      className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-hover)] disabled:opacity-55"
-                    >
-                      Browse PDF (4 MB max)
+                      Upload PDF (4 MB max)
                     </button>
                   </div>
                 )}
@@ -674,7 +669,6 @@ export default function HomePage() {
                 setSelectedDoc(updated);
                 void refresh(updated.document_id);
               }}
-              onRetryDemo={() => void handleSeedDemo()}
               onRequestUpload={() => fileInputRef.current?.click()}
               retryBusy={busy}
             />
@@ -689,34 +683,12 @@ export default function HomePage() {
                   VAT math, log immutable HITL decisions, and query clauses with grounded Hybrid RAG.
                 </p>
 
-                <dl className="mt-6 divide-y divide-[var(--border)] border-y border-[var(--border)]">
-                  {DEMO_SCENARIOS.map((s) => (
-                    <div
-                      key={s.title}
-                      className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-3 sm:gap-4"
-                    >
-                      <dt className="text-[13px] font-medium text-[var(--ink)]">{s.title}</dt>
-                      <dd className="text-[13px] text-[var(--ink-secondary)] sm:col-span-2">
-                        {s.note}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-
                 <div className="mt-6 flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleSeedDemo()}
-                    disabled={busy}
-                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
-                  >
-                    Load 3 KZ samples
-                  </button>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={busy}
-                    className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-4 py-2 text-[13px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:opacity-55"
+                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
                   >
                     Upload PDF (4 MB max)
                   </button>
