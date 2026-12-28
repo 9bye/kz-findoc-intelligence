@@ -474,6 +474,43 @@ def _render_review_tab(api_url: str, reviewer: str) -> None:
 
         _render_review_form(api_url, reviewer, doc)
 
+        with st.expander("Contract Q&A (Grounded RAG)", expanded=False):
+            q_text = st.text_input(
+                "Ask a question about this document (RU / KK / EN)",
+                key=f"qa_q_{selected_id}",
+            )
+            if st.button("Ask Q&A", key=f"qa_btn_{selected_id}"):
+                if len(q_text.strip()) < 3:
+                    st.warning("Enter at least 3 characters.")
+                else:
+                    with st.spinner("Retrieving citations and generating grounded answer..."):
+                        try:
+                            with ApiClient(api_url) as client:
+                                qa = client.ask_document_qa(selected_id, q_text.strip(), top_k=5)
+                        except ApiClientError as exc:
+                            st.error(f"Q&A failed: {exc.detail}")
+                        else:
+                            meta = (
+                                f"mode=`{qa.get('retrieval_mode')}` · "
+                                f"model=`{qa.get('model')}` · "
+                                f"verified=`{qa.get('grounding_verified')}` · "
+                                f"latency=`{qa.get('latency_ms')} ms`"
+                            )
+                            st.caption(meta)
+                            if qa.get("answered"):
+                                st.success(qa.get("answer") or "")
+                            else:
+                                st.info(qa.get("answer") or "No direct answer found.")
+                            for cit in qa.get("citations") or []:
+                                heading = cit.get("section_heading")
+                                sec = f" · {heading}" if heading else ""
+                                p_num = cit["page_number"]
+                                c_idx = cit["chunk_index"]
+                                st.markdown(
+                                    f"- **p. {p_num}** (chunk `{c_idx}`{sec}): "
+                                    f"> {cit['quote']}"
+                                )
+
 
 def _render_dashboard_tab(api_url: str) -> None:
     st.subheader("Quality & Operations Dashboard")

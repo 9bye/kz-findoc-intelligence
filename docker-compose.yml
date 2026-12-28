@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -35,6 +35,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/invoice_intelligence
       PII_MASKING_ENABLED: ${PII_MASKING_ENABLED:-true}
       GUARDRAILS_ENABLED: ${GUARDRAILS_ENABLED:-true}
+      RAG_ENABLED: ${RAG_ENABLED:-true}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-bge-m3}
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

@@ -195,3 +195,37 @@ class MetricsSummaryResponse(BaseModel):
     avg_ocr_latency_ms: float | None = None
     total_estimated_cost_usd: float
     ocr_applied_count: int
+
+
+class ContractQARequest(BaseModel):
+    """Request payload for grounded contract Q&A."""
+
+    question: str = Field(min_length=3, max_length=1000)
+    top_k: int = Field(default=5, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _reject_blank_question(self) -> "ContractQARequest":
+        if len(self.question.strip()) < 3:
+            raise ValueError("question must contain at least 3 non-whitespace characters.")
+        return self
+
+
+class DocumentChunkSummaryResponse(BaseModel):
+    """Indexed RAG chunk metadata without exposing raw embedding vectors."""
+
+    chunk_index: int
+    page_number: int
+    section_heading: str | None = None
+    token_estimate: int
+    has_embeddings: bool
+    embedding_model: str | None = None
+    preview: str
+
+
+class DocumentChunksListResponse(BaseModel):
+    """Summary list of indexed RAG chunks for a single document."""
+
+    document_id: str
+    total_chunks: int
+    has_embeddings: bool
+    chunks: list[DocumentChunkSummaryResponse]

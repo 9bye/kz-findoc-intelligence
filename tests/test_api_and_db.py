@@ -696,7 +696,7 @@ def test_docker_compose_file_parses_cleanly() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     compose_text = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
     assert "services:" in compose_text
-    assert "postgres:16-alpine" in compose_text
+    assert "pgvector/pgvector:pg16" in compose_text
     assert "invoice_intelligence" in compose_text
     # Confirm Dockerfile references alembic migration + uvicorn startup.
     dockerfile_text = (repo_root / "Dockerfile").read_text(encoding="utf-8")
