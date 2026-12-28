@@ -12,7 +12,7 @@ export interface MetricsSummary {
   by_review_status: Record<string, number>;
   by_human_decision: Record<string, number>;
   auto_accept_rate: number;
-  validation_pass_rate: number;
+  validation_pass_rate: number | null;
   avg_llm_latency_ms: number | null;
   avg_ocr_latency_ms: number | null;
   total_estimated_cost_usd: number;
@@ -40,8 +40,6 @@ export interface DocumentSummary {
 
 export interface DocumentListResponse {
   total: number;
-  limit: number;
-  offset: number;
   items: DocumentSummary[];
 }
 
@@ -54,7 +52,7 @@ export interface ExtractionRun {
   estimated_cost_usd: number;
   attempts: number;
   run_version: number;
-  pipeline_version: string;
+  pipeline_version: string | null;
   is_current: boolean;
   ocr_engine: string | null;
   ocr_dpi: number | null;
@@ -79,8 +77,8 @@ export interface DocumentDetail {
   is_scanned_likely: boolean;
   ocr_applied: boolean;
   guardrail: {
-    is_safe: boolean;
-    risk_level: string;
+    is_safe: boolean | null;
+    risk_level: string | null;
     findings: string[];
   };
   pii_counts: Record<string, number>;
@@ -128,6 +126,15 @@ async function parseJson<T>(res: Response): Promise<T> {
       const body = await res.json();
       if (body && typeof body.detail === "string") {
         detail = body.detail;
+      } else if (body && Array.isArray(body.detail)) {
+        const msgs = body.detail
+          .map((item: unknown) =>
+            item && typeof item === "object" && "msg" in item && typeof item.msg === "string"
+              ? item.msg
+              : null,
+          )
+          .filter((m: string | null): m is string => Boolean(m));
+        if (msgs.length > 0) detail = msgs.join("; ");
       }
     } catch {
       // keep fallback detail

@@ -45,11 +45,18 @@ export function PipelineRibbon({ doc }: { doc: DocumentDetail }) {
     state: doc.is_scanned_likely && !doc.ocr_applied ? "info" : "neutral",
   };
 
-  const guardStage: PipelineStage = {
-    label: "Guardrail",
-    detail: doc.guardrail.is_safe ? "Safe" : `Quarantined (${doc.guardrail.risk_level})`,
-    state: doc.guardrail.is_safe ? "neutral" : "warn",
-  };
+  const guardStage: PipelineStage =
+    doc.guardrail.is_safe === true
+      ? { label: "Guardrail", detail: "Safe", state: "neutral" }
+      : doc.guardrail.is_safe === false
+        ? {
+            label: "Guardrail",
+            detail: doc.guardrail.risk_level
+              ? `Quarantined (${doc.guardrail.risk_level})`
+              : "Quarantined",
+            state: "warn",
+          }
+        : { label: "Guardrail", detail: "Not run", state: "neutral" };
 
   const piiStage: PipelineStage = {
     label: "PII shield",
