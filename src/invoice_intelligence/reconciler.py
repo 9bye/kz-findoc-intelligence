@@ -460,8 +460,10 @@ def _collect_anchored_header_text(page_text: str, max_chars: int = 450) -> str:
     slice_text = page_text[start:end]
     preamble_cut = re.search(
         r"\b(?:мы,\s*нижеподписавшиеся|товарищество\s+с\s+ограниченной|"
+        r"акционерное\s+общество|акционерлік\s+қоғамы|ақ|бұдан\s+әрі|"
         r"общественный\s+фонд|государственное\s+учреждение|"
         r"индивидуальный\s+предприниматель|именуем\w+\s+в\s+дальнейшем|"
+        r"сенімхат|доверенност\w+|"
         r"тоо|ао|ип|ооо|жшс|жауапкершілігі\s+шектеулі)\b",
         slice_text,
         re.I,
@@ -497,7 +499,7 @@ def _find_preamble_distractor_dates(parsed: ParsedDocument) -> set[date]:
         return distractors
     p1 = parsed.pages[0].text
     for m in _PREAMBLE_DISTRACTOR_RE.finditer(p1):
-        snippet = p1[m.start() : min(len(p1), m.end() + 100)]
+        snippet = p1[max(0, m.start() - 40) : min(len(p1), m.end() + 100)]
         for dt in _extract_dates_from_text(snippet):
             distractors.add(dt)
     return distractors
@@ -548,10 +550,10 @@ def reconcile_header_date_and_number(
         return extracted, notes, methods, conflicts
 
     p1_header = _collect_anchored_header_text(parsed.pages[0].text)
-    p1_dates = _extract_dates_from_text(p1_header)
     p1_num = _extract_number_from_header(p1_header)
     annex_nums, annex_dates = _find_annex_header_candidates(parsed)
     distractors = _find_preamble_distractor_dates(parsed)
+    p1_dates = [d for d in _extract_dates_from_text(p1_header) if d not in distractors]
 
     # --- Date reconciliation ---
     # Unique dates found in primary P1 header or annex reference headers.

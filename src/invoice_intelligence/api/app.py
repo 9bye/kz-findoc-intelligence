@@ -207,7 +207,7 @@ async def _process_and_persist(
             if (
                 raw_bytes is not None
                 and pipeline.ocr_engine is not None
-                and effective.scanned_page_numbers
+                and (effective.scanned_page_numbers or effective.garbled_page_numbers)
             ):
                 effective = apply_ocr_to_parsed(effective, raw_bytes, pipeline.ocr_engine)
             return pipeline.process_parsed(effective)

@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     api_timeout: int = Field(default=60, ge=5, le=300)
     default_vat_rate: Decimal = Decimal("0.12")
-    math_tolerance: Decimal = Decimal("1.00")
+    math_tolerance: Decimal = Decimal("0.05")
     pii_masking_enabled: bool = True
     guardrails_enabled: bool = True
 
