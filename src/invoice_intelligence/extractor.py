@@ -332,7 +332,7 @@ class LLMExtractor:
         base_prompt: str = SYSTEM_PROMPT,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
-        headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
+        headers = {"Authorization": f"Bearer {self.settings.effective_openai_api_key}"}
         system_prompt = base_prompt + (_PII_RULE if allow_pii_placeholders else "")
         schema_prompt = f"{system_prompt}\nJSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
         payload = {
@@ -364,8 +364,10 @@ class LLMExtractor:
         num_predict: int = 2048,
     ) -> tuple[Any, Literal["local", "openai"], str, float, int, int, float, int]:
         provider = self.settings.llm_provider
-        if provider == "openai" and not self.settings.openai_api_key.strip():
-            raise ValueError("OPENAI_API_KEY is required when llm_provider='openai'")
+        if provider == "openai" and not self.settings.effective_openai_api_key:
+            raise ValueError(
+                "OPENAI_API_KEY or GEMINI_API_KEY is required when llm_provider='openai'"
+            )
 
         model = self.settings.ollama_model if provider == "local" else self.settings.openai_model
         allow_pii = bool(redactions)

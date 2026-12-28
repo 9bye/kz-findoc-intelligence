@@ -179,7 +179,7 @@ class ContractQAEngine:
                 {"role": "user", "content": user_prompt},
             ],
         }
-        headers = {"Authorization": f"Bearer {self.settings.openai_api_key}"}
+        headers = {"Authorization": f"Bearer {self.settings.effective_openai_api_key}"}
         resp = httpx.post(
             url,
             headers=headers,
@@ -187,7 +187,11 @@ class ContractQAEngine:
             timeout=float(max(60, self.settings.api_timeout)),
         )
         resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
+        content = resp.json()["choices"][0]["message"]["content"].strip()
+        if content.startswith("```"):
+            content = content.split("\n", 1)[1] if "\n" in content else content
+            if content.endswith("```"):
+                content = content.rsplit("```", 1)[0].strip()
         return _RawQAAnswer.model_validate(json.loads(content))
 
     def _invoke_llm(self, system_prompt: str, user_prompt: str) -> _RawQAAnswer:
