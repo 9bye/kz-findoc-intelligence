@@ -224,6 +224,16 @@ def test_normalize_async_database_url_handles_neon_and_sqlite() -> None:
     )
     assert neon_url == "postgresql+asyncpg://user:pass@ep-cool.neon.tech/neondb"
     assert neon_args == {"ssl": True}
+    assert "statement_cache_size" not in neon_args
+
+    pooler_url, pooler_args = normalize_async_database_url(
+        "postgresql://u:p@ep-cool-123-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+    )
+    assert pooler_url == (
+        "postgresql+asyncpg://u:p@ep-cool-123-pooler.eu-central-1.aws.neon.tech/neondb"
+    )
+    assert pooler_args["ssl"] is True
+    assert pooler_args["statement_cache_size"] == 0
 
     pg_url, pg_args = normalize_async_database_url(
         "postgresql://user:pass@db:5432/app?application_name=findoc&sslmode=verify-full"

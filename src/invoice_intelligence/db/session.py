@@ -1,6 +1,7 @@
 """Async SQLAlchemy engine, Neon SSL normalization, and safe migration helpers."""
 
 import logging
+import os
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -57,6 +58,9 @@ def normalize_async_database_url(database_url: str) -> tuple[str, dict[str, obje
             continue
         filtered_pairs.append((key, value))
 
+    if parts.hostname and "-pooler." in parts.hostname:
+        connect_args["statement_cache_size"] = 0
+
     clean_url = urlunsplit(
         (parts.scheme, parts.netloc, parts.path, urlencode(filtered_pairs), parts.fragment)
     )
@@ -111,10 +115,17 @@ def _run_alembic_upgrade_sync(database_url: str) -> None:
 
 async def _current_alembic_revision(conn) -> str | None:
     try:
+        exists_res = await conn.execute(text("SELECT to_regclass('public.alembic_version')"))
+        if exists_res.scalar() is None:
+            return None
         res = await conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
         row = res.first()
         return str(row[0]) if row and row[0] else None
     except Exception:
+        try:
+            await conn.rollback()
+        except Exception:
+            pass
         return None
 
 
@@ -129,7 +140,15 @@ async def ensure_migrations_up_to_date(database_url: str) -> None:
         await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, database_url)
         return
 
-    engine = create_async_engine(clean_url, poolclass=NullPool, connect_args=connect_args)
+    migration_url = (os.getenv("DATABASE_URL_UNPOOLED") or "").strip() or database_url
+    mig_clean_url, mig_connect_args = normalize_async_database_url(migration_url)
+
+    engine = create_async_engine(
+        mig_clean_url,
+        poolclass=NullPool,
+        connect_args=mig_connect_args,
+        execution_options={"isolation_level": "AUTOCOMMIT"},
+    )
     try:
         async with engine.connect() as conn:
             current = await _current_alembic_revision(conn)
@@ -148,7 +167,7 @@ async def ensure_migrations_up_to_date(database_url: str) -> None:
                     current_after_lock,
                     LATEST_ALEMBIC_REVISION,
                 )
-                await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, database_url)
+                await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, migration_url)
             finally:
                 await conn.execute(
                     text("SELECT pg_advisory_unlock(:lock_id)"),
