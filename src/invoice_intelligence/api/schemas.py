@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from invoice_intelligence.validator import DiscrepancyReport
+from invoice_intelligence.validator import Discrepancy, DiscrepancyReport
 
 
 class HealthResponse(BaseModel):
@@ -90,6 +90,7 @@ class ValidationSummaryResponse(BaseModel):
     is_valid: bool
     discrepancy_count: int
     human_readable: str
+    discrepancies: list[Discrepancy] = []
 
 
 class GuardrailSummaryResponse(BaseModel):

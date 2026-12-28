@@ -61,6 +61,15 @@ export interface ExtractionRun {
   created_at: string;
 }
 
+export interface ValidationDiscrepancy {
+  code: string;
+  severity: "error" | "warning" | string;
+  field: string;
+  message: string;
+  expected: string | null;
+  actual: string | null;
+}
+
 export interface DocumentDetail {
   document_id: string;
   filename: string;
@@ -88,6 +97,7 @@ export interface DocumentDetail {
     is_valid: boolean;
     discrepancy_count: number;
     human_readable: string;
+    discrepancies?: ValidationDiscrepancy[];
   } | null;
   extraction_runs: ExtractionRun[];
   error_message: string | null;

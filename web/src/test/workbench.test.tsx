@@ -216,4 +216,106 @@ describe("KZ FinDoc workbench UI", () => {
     expect(healthCalls).toHaveLength(1);
     expect(listCalls).toHaveLength(1);
   });
+
+  it("explains VAT mismatch, date order, guardrail findings, and scanned PDFs in plain language", () => {
+    // 1. VAT_MISMATCH structured discrepancy with monetary delta
+    const vatDoc = makeDetail({
+      validation_summary: {
+        is_valid: false,
+        discrepancy_count: 1,
+        human_readable:
+          "Invoice ESF-2: INVALID (1 issues)\n- [ERROR] VAT_MISMATCH (vat_amount): VAT amount does not match mode 'standard_12' [expected=416040.00, actual=423540.00]",
+        discrepancies: [
+          {
+            code: "VAT_MISMATCH",
+            severity: "error",
+            field: "vat_amount",
+            message: "VAT amount does not match mode 'standard_12'",
+            expected: "416040.00",
+            actual: "423540.00",
+          },
+        ],
+      },
+    });
+    const { rerender } = render(
+      <DocumentInspector
+        doc={vatDoc}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+      />,
+    );
+    expect(screen.getByText("VAT amount mismatch")).toBeInTheDocument();
+    expect(screen.getByText(/\+7\s500\.00\sKZT/)).toBeInTheDocument();
+    expect(screen.getByText(/Technical details/i)).toBeInTheDocument();
+
+    // 2. DATE_ORDER_INVALID parsed cleanly from legacy human_readable string
+    rerender(
+      <DocumentInspector
+        doc={makeDetail({
+          validation_summary: {
+            is_valid: false,
+            discrepancy_count: 1,
+            human_readable:
+              "Invoice KZ_INV_050: INVALID (1 issues)\n- [ERROR] DATE_ORDER_INVALID (due_date): Due date must not be earlier than invoice date [expected=>= 2026-11-16, actual=2026-11-08]",
+          },
+        })}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+      />,
+    );
+    expect(
+      screen.getByText("Payment due date is earlier than invoice date"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/8 days before the invoice was issued/i)).toBeInTheDocument();
+
+    // 3. Guardrail quarantine explains prompt injection rules clearly
+    rerender(
+      <DocumentInspector
+        doc={makeDetail({
+          status: "quarantined",
+          guardrail: {
+            is_safe: false,
+            risk_level: "high",
+            findings: ["ignore_previous_en", "zero_total_en"],
+          },
+          validation_summary: null,
+          extracted: null,
+        })}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+      />,
+    );
+    expect(screen.getByText("Document blocked for security")).toBeInTheDocument();
+    expect(screen.getByText(/Instruction override attempt/)).toBeInTheDocument();
+    expect(screen.getByText(/Amount tampering attempt/)).toBeInTheDocument();
+    expect(screen.getByText("Technical rule IDs")).toBeInTheDocument();
+
+    // 4. Scanned PDF explains OCR clearly without jargon
+    rerender(
+      <DocumentInspector
+        doc={makeDetail({
+          status: "scanned_needs_ocr",
+          is_scanned_likely: true,
+          guardrail: { is_safe: null, risk_level: null, findings: [] },
+          validation_summary: null,
+          extracted: null,
+        })}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+      />,
+    );
+    expect(screen.getByText("Scanned document requires OCR")).toBeInTheDocument();
+  });
 });

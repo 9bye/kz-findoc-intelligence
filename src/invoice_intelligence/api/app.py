@@ -98,6 +98,10 @@ def _to_detail(record: DocumentRecord) -> DocumentDetailResponse:
             is_valid=record.validation.is_valid,
             discrepancy_count=record.validation.discrepancy_count,
             human_readable=record.validation.human_readable,
+            discrepancies=[
+                Discrepancy.model_validate(item)
+                for item in (record.validation.discrepancies_json or [])
+            ],
         )
     current_run = next(
         (r for r in reversed(record.extraction_runs) if getattr(r, "is_current", True)),
