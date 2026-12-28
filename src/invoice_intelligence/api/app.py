@@ -20,6 +20,9 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from invoice_intelligence.api.schemas import (
+    ContractQARequest,
+    DocumentChunksListResponse,
+    DocumentChunkSummaryResponse,
     DocumentDetailResponse,
     DocumentListResponse,
     DocumentReportResponse,
@@ -39,6 +42,13 @@ from invoice_intelligence.db.session import create_engine_and_sessionmaker, init
 from invoice_intelligence.extractor import LLMExtractor
 from invoice_intelligence.parser import ParsedDocument, apply_ocr_to_parsed, parse_pdf
 from invoice_intelligence.pipeline import InvoicePipeline
+from invoice_intelligence.rag import (
+    ContractQAEngine,
+    ContractQAResponse,
+    EmbeddingProvider,
+    build_embedding_provider,
+    chunk_parsed_document,
+)
 from invoice_intelligence.validator import Discrepancy, DiscrepancyReport
 
 logger = logging.getLogger("invoice_intelligence.api")
@@ -47,6 +57,7 @@ _ERR_INVALID_PDF = "Invalid or unreadable PDF file."
 _ERR_EXTRACTION_FAILED = "Invoice extraction failed."
 _ERR_PERSISTENCE_FAILED = "Failed to save processing results."
 _ERR_PROCESSING_FAILED = "Document processing failed."
+_ERR_QA_FAILED = "Contract Q&A generation failed."
 _ERR_INTERNAL = "Internal server error."
 _RETRYABLE_STATUSES = ("failed", "scanned_needs_ocr")
 _REPROCESSABLE_STATUSES = ("processed", "failed", "scanned_needs_ocr")
@@ -222,6 +233,56 @@ async def _process_and_persist(
         return await _mark_failed_in_new_session(app, doc_id, _ERR_PERSISTENCE_FAILED)
 
     logger.info("Processed document_id=%s status=%s", doc_id, saved.status)
+
+    cfg: Settings = app.state.settings
+    if cfg.rag_enabled and saved.status == "processed":
+        try:
+            chunks = chunk_parsed_document(
+                result.parsed,
+                chunk_size=cfg.rag_chunk_size,
+                chunk_overlap=cfg.rag_chunk_overlap,
+                mask_pii_enabled=cfg.pii_masking_enabled,
+            )
+            embeddings: list[list[float]] | None = None
+            emb_model: str | None = None
+            embedder: EmbeddingProvider | None = app.state.embedder
+            if chunks and embedder is not None:
+                try:
+                    embeddings = await anyio.to_thread.run_sync(
+                        embedder.embed_texts,
+                        [c.content for c in chunks],
+                    )
+                    emb_model = embedder.model_name
+                except Exception as emb_exc:
+                    logger.warning(
+                        "RAG embedding skipped document_id=%s error_type=%s",
+                        doc_id,
+                        type(emb_exc).__name__,
+                    )
+                    embeddings = None
+                    emb_model = None
+            async with session_factory() as rag_session:
+                indexed = await repo.replace_document_chunks(
+                    rag_session,
+                    doc_id,
+                    chunks,
+                    embeddings=embeddings,
+                    embedding_model=emb_model,
+                )
+            logger.info(
+                "Indexed RAG chunks document_id=%s count=%d embedded=%s",
+                doc_id,
+                indexed,
+                embeddings is not None,
+            )
+        except Exception as rag_exc:
+            # Never fail document ingestion if RAG indexing encounters an error.
+            logger.warning(
+                "RAG indexing failed document_id=%s error_type=%s",
+                doc_id,
+                type(rag_exc).__name__,
+            )
+
     return saved
 
 
@@ -229,6 +290,8 @@ def create_app(
     settings: Settings | None = None,
     pipeline: InvoicePipeline | None = None,
     auto_create_tables: bool = False,
+    embedder: EmbeddingProvider | None = None,
+    qa_engine: ContractQAEngine | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     runtime_settings = settings or Settings()
@@ -236,12 +299,20 @@ def create_app(
         settings=runtime_settings,
         extractor=LLMExtractor(settings=runtime_settings),
     )
+    runtime_embedder: EmbeddingProvider | None = (
+        embedder
+        if embedder is not None
+        else (build_embedding_provider(runtime_settings) if runtime_settings.rag_enabled else None)
+    )
+    runtime_qa_engine = qa_engine or ContractQAEngine(runtime_settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine, session_factory = create_engine_and_sessionmaker(runtime_settings.database_url)
         app.state.settings = runtime_settings
         app.state.pipeline = runtime_pipeline
+        app.state.embedder = runtime_embedder
+        app.state.qa_engine = runtime_qa_engine
         app.state.repository = DocumentRepository()
         app.state.engine = engine
         app.state.session_factory = session_factory
@@ -254,7 +325,7 @@ def create_app(
 
     app = FastAPI(
         title="Automated Invoice & Contract Intelligence Engine",
-        version="0.9.0",
+        version="1.0.0",
         description=(
             "Async PDF invoice processing API for Kazakhstan FinTech: "
             "pypdf parsing, prompt-injection guardrails, PII masking, "
@@ -526,5 +597,134 @@ def create_app(
             report=report,
             human_readable=record.validation.human_readable,
         )
+
+    @app.get(
+        "/documents/{document_id}/chunks",
+        response_model=DocumentChunksListResponse,
+        tags=["qa"],
+    )
+    async def get_document_chunks(
+        request: Request,
+        document_id: str,
+    ) -> DocumentChunksListResponse:
+        repo: DocumentRepository = request.app.state.repository
+        session_factory = request.app.state.session_factory
+        async with session_factory() as session:
+            existing = await repo.get_by_id(session, document_id)
+            if existing is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Document '{document_id}' not found.",
+                )
+            rows = await repo.list_document_chunks(session, document_id)
+
+        summaries = [
+            DocumentChunkSummaryResponse(
+                chunk_index=row.chunk_index,
+                page_number=row.page_number,
+                section_heading=row.section_heading,
+                token_estimate=row.token_estimate,
+                has_embeddings=row.embedding_json is not None,
+                embedding_model=row.embedding_model,
+                preview=row.content[:240],
+            )
+            for row in rows
+        ]
+        return DocumentChunksListResponse(
+            document_id=document_id,
+            total_chunks=len(summaries),
+            has_embeddings=any(s.has_embeddings for s in summaries),
+            chunks=summaries,
+        )
+
+    @app.post(
+        "/documents/{document_id}/qa",
+        response_model=ContractQAResponse,
+        tags=["qa"],
+    )
+    async def ask_document_qa(
+        request: Request,
+        document_id: str,
+        payload: ContractQARequest,
+    ) -> ContractQAResponse:
+        repo: DocumentRepository = request.app.state.repository
+        session_factory = request.app.state.session_factory
+        embedder: EmbeddingProvider | None = request.app.state.embedder
+        qa_engine: ContractQAEngine = request.app.state.qa_engine
+
+        question = payload.question.strip()
+        async with session_factory() as session:
+            existing = await repo.get_by_id(session, document_id)
+            if existing is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Document '{document_id}' not found.",
+                )
+            if existing.status != "processed":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Contract Q&A unavailable while document status is '{existing.status}'."
+                    ),
+                )
+            chunk_rows = await repo.list_document_chunks(session, document_id)
+            if not chunk_rows:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Document has no indexed chunks for Q&A.",
+                )
+
+            query_embedding: list[float] | None = None
+            has_any_emb = any(row.embedding_json is not None for row in chunk_rows)
+            if has_any_emb and embedder is not None:
+                try:
+                    q_vecs = await anyio.to_thread.run_sync(embedder.embed_texts, [question])
+                    if q_vecs:
+                        query_embedding = q_vecs[0]
+                except Exception as emb_exc:
+                    logger.warning(
+                        "QA query embedding failed document_id=%s error_type=%s",
+                        document_id,
+                        type(emb_exc).__name__,
+                    )
+                    query_embedding = None
+
+            retrieved, mode = await repo.retrieve_chunks_for_qa(
+                session,
+                document_id,
+                question,
+                query_embedding,
+                top_k=payload.top_k,
+            )
+
+        try:
+            answer = await anyio.to_thread.run_sync(
+                lambda: qa_engine.answer_question(
+                    document_id=document_id,
+                    question=question,
+                    retrieved=retrieved,
+                    retrieval_mode=mode,
+                )
+            )
+        except Exception as exc:
+            logger.error(
+                "QA generation failed document_id=%s error_type=%s",
+                document_id,
+                type(exc).__name__,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=_ERR_QA_FAILED,
+            ) from exc
+
+        logger.info(
+            "QA answered document_id=%s mode=%s answered=%s verified=%s citations=%d",
+            document_id,
+            answer.retrieval_mode,
+            answer.answered,
+            answer.grounding_verified,
+            len(answer.citations),
+        )
+        return answer
 
     return app

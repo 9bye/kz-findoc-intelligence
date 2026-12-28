@@ -142,3 +142,16 @@ class ApiClient:
 
     def get_metrics_summary(self) -> dict[str, Any]:
         return dict(self._request("GET", "/metrics/summary"))
+
+    def get_document_chunks(self, document_id: str) -> dict[str, Any]:
+        return dict(self._request("GET", f"/documents/{document_id}/chunks"))
+
+    def ask_document_qa(
+        self,
+        document_id: str,
+        question: str,
+        *,
+        top_k: int = 5,
+    ) -> dict[str, Any]:
+        body = {"question": question, "top_k": top_k}
+        return dict(self._request("POST", f"/documents/{document_id}/qa", json=body))

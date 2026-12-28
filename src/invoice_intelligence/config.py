@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 DEFAULT_OLLAMA_NUM_CTX = 6144
+DEFAULT_OLLAMA_EMBED_MODEL = "bge-m3"
+DEFAULT_RAG_EMBED_DIM = 1024
 
 
 class Settings(BaseSettings):
@@ -54,3 +56,12 @@ class Settings(BaseSettings):
     ocr_device: Literal["auto", "cpu", "cuda", "dml"] = "auto"
     ocr_gpu_device_id: int = Field(default=0, ge=0, le=15)
     ocr_release_gpu_after_doc: bool = True
+
+    # Phase 7: local pgvector hybrid RAG & grounded contract Q&A
+    rag_enabled: bool = True
+    ollama_embed_model: str = DEFAULT_OLLAMA_EMBED_MODEL
+    openai_embed_model: str = "text-embedding-3-small"
+    rag_embed_dim: int = Field(default=DEFAULT_RAG_EMBED_DIM, ge=64, le=4096)
+    rag_chunk_size: int = Field(default=1000, ge=200, le=4000)
+    rag_chunk_overlap: int = Field(default=180, ge=0, le=1000)
+    rag_top_k: int = Field(default=5, ge=1, le=20)

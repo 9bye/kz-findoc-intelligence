@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -13,12 +13,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from invoice_intelligence.db.models import (
+    DocumentChunkRecord,
     DocumentRecord,
     ExtractionRunRecord,
     LineItemRecord,
     ValidationRecord,
 )
 from invoice_intelligence.pipeline import PipelineResult
+from invoice_intelligence.rag.chunker import DocumentChunk
+from invoice_intelligence.rag.retriever import (
+    RetrievalMode,
+    RetrievedChunk,
+    format_pgvector_literal,
+    hybrid_rank_chunks,
+    pgvector_hybrid_retrieve,
+)
 
 
 def _utcnow() -> datetime:
@@ -574,3 +583,106 @@ class DocumentRepository:
             "total_estimated_cost_usd": round(total_cost, 6),
             "ocr_applied_count": ocr_applied_count,
         }
+
+    async def replace_document_chunks(
+        self,
+        session: AsyncSession,
+        doc_id: str,
+        chunks: list[DocumentChunk],
+        *,
+        embeddings: list[list[float]] | None = None,
+        embedding_model: str | None = None,
+    ) -> int:
+        """Atomically replace indexed RAG chunks and optional embeddings for a document."""
+        if embeddings is not None and len(embeddings) != len(chunks):
+            raise ValueError("embeddings length must match chunks length.")
+
+        try:
+            await session.execute(
+                delete(DocumentChunkRecord).where(DocumentChunkRecord.document_id == doc_id)
+            )
+            now = _utcnow()
+            records: list[tuple[DocumentChunkRecord, list[float] | None]] = []
+            for idx, chunk in enumerate(chunks):
+                vec = embeddings[idx] if embeddings is not None else None
+                rec = DocumentChunkRecord(
+                    document_id=doc_id,
+                    chunk_index=chunk.chunk_index,
+                    page_number=chunk.page_number,
+                    section_heading=chunk.section_heading,
+                    content=chunk.content,
+                    token_estimate=chunk.token_estimate,
+                    embedding_model=embedding_model if vec is not None else None,
+                    embedding_dim=len(vec) if vec is not None else None,
+                    embedding_json=vec,
+                    created_at=now,
+                )
+                session.add(rec)
+                records.append((rec, vec))
+
+            await session.flush()
+
+            if session.get_bind().dialect.name == "postgresql":
+                for rec, vec in records:
+                    if vec is not None and len(vec) == 1024:
+                        await session.execute(
+                            text(
+                                "UPDATE document_chunks "
+                                "SET embedding = CAST(:vec AS vector) "
+                                "WHERE id = :id"
+                            ),
+                            {"vec": format_pgvector_literal(vec), "id": rec.id},
+                        )
+
+            await session.commit()
+            return len(records)
+        except Exception:
+            await session.rollback()
+            raise
+
+    async def list_document_chunks(
+        self,
+        session: AsyncSession,
+        doc_id: str,
+    ) -> list[DocumentChunkRecord]:
+        """List all indexed chunks for a document ordered by chunk_index."""
+        stmt = (
+            select(DocumentChunkRecord)
+            .where(DocumentChunkRecord.document_id == doc_id)
+            .order_by(DocumentChunkRecord.chunk_index.asc())
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    async def retrieve_chunks_for_qa(
+        self,
+        session: AsyncSession,
+        doc_id: str,
+        query: str,
+        query_embedding: list[float] | None,
+        *,
+        top_k: int = 5,
+    ) -> tuple[list[RetrievedChunk], RetrievalMode]:
+        """Retrieve top-k chunks using native pgvector+FTS on PostgreSQL or portable fallback."""
+        pg_result = await pgvector_hybrid_retrieve(
+            session,
+            doc_id,
+            query,
+            query_embedding,
+            top_k=top_k,
+        )
+        if pg_result is not None:
+            return pg_result
+
+        rows = await self.list_document_chunks(session, doc_id)
+        payload = [
+            {
+                "id": row.id,
+                "chunk_index": row.chunk_index,
+                "page_number": row.page_number,
+                "section_heading": row.section_heading,
+                "content": row.content,
+                "embedding_json": row.embedding_json,
+            }
+            for row in rows
+        ]
+        return hybrid_rank_chunks(query, payload, query_embedding, top_k=top_k)
