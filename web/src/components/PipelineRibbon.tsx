@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, Clock, ShieldAlert, XCircle } from "lucide-react";
 import type { DocumentDetail } from "@/lib/api";
+import { MESSAGES, type Locale } from "@/lib/i18n";
 
 type StageState = "neutral" | "warn" | "danger" | "info";
 
@@ -30,90 +31,97 @@ function StageIcon({ state }: { state: StageState }) {
   return <Check className="h-3.5 w-3.5" strokeWidth={1.75} />;
 }
 
-export function PipelineRibbon({ doc }: { doc: DocumentDetail }) {
+export function PipelineRibbon({
+  doc,
+  locale = "ru",
+}: {
+  doc: DocumentDetail;
+  locale?: Locale;
+}) {
+  const t = MESSAGES[locale].pipeline;
+  const badges = MESSAGES[locale].badges.labels;
   const totalPii = Object.values(doc.pii_counts || {}).reduce((acc, n) => acc + n, 0);
   const currentRun =
     doc.extraction_runs.find((r) => r.is_current) ??
     doc.extraction_runs[doc.extraction_runs.length - 1] ??
     null;
 
-  const docTypeLabel = doc.document_type ? doc.document_type : "untyped";
+  const docTypeLabel = doc.document_type ? (badges[doc.document_type] ?? doc.document_type) : t.untyped;
 
   const ingestStage: PipelineStage = {
-    label: "Ingest",
-    detail: `${doc.page_count}p ${docTypeLabel}${doc.ocr_applied ? " OCR" : ""}`,
+    label: t.ingest,
+    detail: `${t.pageShort(doc.page_count)} ${docTypeLabel}${doc.ocr_applied ? " OCR" : ""}`,
     state: doc.is_scanned_likely && !doc.ocr_applied ? "info" : "neutral",
   };
 
   const guardStage: PipelineStage =
     doc.guardrail.is_safe === true
-      ? { label: "Guardrail", detail: "Safe", state: "neutral" }
+      ? { label: t.guardrail, detail: t.safe, state: "neutral" }
       : doc.guardrail.is_safe === false
         ? {
-            label: "Guardrail",
+            label: t.guardrail,
             detail: doc.guardrail.risk_level
-              ? `Quarantined (${doc.guardrail.risk_level})`
-              : "Quarantined",
+              ? t.quarantinedWithRisk(doc.guardrail.risk_level)
+              : t.quarantined,
             state: "warn",
           }
-        : { label: "Guardrail", detail: "Not run", state: "neutral" };
+        : { label: t.guardrail, detail: t.notRun, state: "neutral" };
 
   const piiStage: PipelineStage = {
-    label: "PII shield",
-    detail: totalPii > 0 ? `${totalPii} redacted` : "None found",
+    label: t.piiShield,
+    detail: totalPii > 0 ? t.redacted(totalPii) : t.noneFound,
     state: "neutral",
   };
 
   let extractState: StageState = "neutral";
-  let extractDetail = "Skipped";
+  let extractDetail = t.skipped;
   if (doc.status === "failed") {
     extractState = "danger";
-    extractDetail = "Failed";
+    extractDetail = t.failed;
   } else if (doc.status === "processing" || doc.status === "pending") {
     extractState = "info";
-    extractDetail = "In progress";
+    extractDetail = t.inProgress;
   } else if (doc.status === "scanned_needs_ocr") {
     extractState = "info";
-    extractDetail = "Needs OCR";
+    extractDetail = t.needsOcr;
   } else if (doc.status === "quarantined") {
     extractState = "warn";
-    extractDetail = "Blocked";
+    extractDetail = t.blocked;
   } else if (currentRun) {
     extractState = "neutral";
     extractDetail = `${currentRun.model} (${(currentRun.latency_ms / 1000).toFixed(1)}s)`;
   }
 
   let auditState: StageState = "neutral";
-  let auditDetail = "Pending";
+  let auditDetail = t.pending;
   if (doc.validation_summary) {
     if (doc.validation_summary.is_valid) {
       auditState = "neutral";
-      auditDetail = "0 issues";
+      auditDetail = t.zeroIssues;
     } else {
       auditState = "danger";
-      const n = doc.validation_summary.discrepancy_count;
-      auditDetail = `${n} ${n === 1 ? "issue" : "issues"}`;
+      auditDetail = t.issuesCount(doc.validation_summary.discrepancy_count);
     }
   } else if (doc.status === "quarantined") {
     auditState = "warn";
-    auditDetail = "Held";
+    auditDetail = t.held;
   } else if (doc.status === "failed") {
     auditState = "danger";
-    auditDetail = "Not run";
+    auditDetail = t.notRun;
   }
 
   const stages: PipelineStage[] = [
     ingestStage,
     guardStage,
     piiStage,
-    { label: "Extraction", detail: extractDetail, state: extractState },
-    { label: "KZ audit", detail: auditDetail, state: auditState },
+    { label: t.extraction, detail: extractDetail, state: extractState },
+    { label: t.kzAudit, detail: auditDetail, state: auditState },
   ];
 
   return (
     <div
       className="border-b border-[var(--border)] bg-[var(--bg-subtle)] px-5 py-3 sm:px-6"
-      aria-label="Document processing pipeline stages"
+      aria-label={t.ariaLabel}
     >
       <ol className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-5 sm:gap-x-0">
         {stages.map((stage, idx) => (

@@ -1,3 +1,5 @@
+import { MESSAGES, type Locale } from "@/lib/i18n";
+
 type Tone = "ok" | "warn" | "danger" | "info" | "neutral";
 
 const TONE_CLASSES: Record<Tone, string> = {
@@ -8,31 +10,31 @@ const TONE_CLASSES: Record<Tone, string> = {
   neutral: "bg-[var(--neutral-bg)] text-[var(--neutral-ink)] border-[var(--neutral-border)]",
 };
 
-const META: Record<string, { label: string; tone: Tone }> = {
-  processed: { label: "Processed", tone: "ok" },
-  auto_accepted: { label: "Auto-accepted", tone: "ok" },
-  approved: { label: "Approved", tone: "ok" },
-  grounded: { label: "Grounded", tone: "ok" },
-  valid: { label: "Valid", tone: "ok" },
-  verified: { label: "Verified", tone: "ok" },
-  edited: { label: "Edited", tone: "info" },
-  scanned_needs_ocr: { label: "Needs OCR", tone: "info" },
-  processing: { label: "Processing", tone: "info" },
-  hybrid_pgvector: { label: "Hybrid pgvector", tone: "neutral" },
-  hybrid_sqlite: { label: "Hybrid lexical", tone: "neutral" },
-  lexical_only: { label: "Lexical only", tone: "neutral" },
-  needs_review: { label: "Needs review", tone: "warn" },
-  ambiguous: { label: "Ambiguous", tone: "warn" },
-  quarantined: { label: "Quarantined", tone: "warn" },
-  refused: { label: "Refused", tone: "warn" },
-  failed: { label: "Failed", tone: "danger" },
-  rejected: { label: "Rejected", tone: "danger" },
-  discrepancy: { label: "Discrepancy", tone: "danger" },
-  pending: { label: "Pending", tone: "neutral" },
-  missing: { label: "Missing", tone: "neutral" },
-  invoice: { label: "Invoice", tone: "neutral" },
-  contract: { label: "Contract", tone: "neutral" },
-  act: { label: "Act", tone: "neutral" },
+const TONES: Record<string, Tone> = {
+  processed: "ok",
+  auto_accepted: "ok",
+  approved: "ok",
+  grounded: "ok",
+  valid: "ok",
+  verified: "ok",
+  edited: "info",
+  scanned_needs_ocr: "info",
+  processing: "info",
+  hybrid_pgvector: "neutral",
+  hybrid_sqlite: "neutral",
+  lexical_only: "neutral",
+  needs_review: "warn",
+  ambiguous: "warn",
+  quarantined: "warn",
+  refused: "warn",
+  failed: "danger",
+  rejected: "danger",
+  discrepancy: "danger",
+  pending: "neutral",
+  missing: "neutral",
+  invoice: "neutral",
+  contract: "neutral",
+  act: "neutral",
 };
 
 function formatFallback(raw: string): string {
@@ -45,16 +47,18 @@ export function StatusBadge({
   prefix,
   displayText,
   toneOverride,
+  locale = "ru",
 }: {
   value: string | null | undefined;
   prefix?: string;
   displayText?: string;
   toneOverride?: Tone;
+  locale?: Locale;
 }) {
   const key = (value || "").toLowerCase();
-  const meta = META[key];
-  const tone = toneOverride ?? meta?.tone ?? "neutral";
-  const text = displayText ?? meta?.label ?? (value ? formatFallback(value) : "—");
+  const tone = toneOverride ?? TONES[key] ?? "neutral";
+  const translated = MESSAGES[locale].badges.labels[key];
+  const text = displayText ?? translated ?? (value ? formatFallback(value) : "—");
 
   return (
     <span
@@ -66,6 +70,14 @@ export function StatusBadge({
   );
 }
 
-export function Badge({ value, label }: { value: string | null | undefined; label?: string }) {
-  return <StatusBadge value={value} prefix={label ? `${label}:` : undefined} />;
+export function Badge({
+  value,
+  label,
+  locale = "ru",
+}: {
+  value: string | null | undefined;
+  label?: string;
+  locale?: Locale;
+}) {
+  return <StatusBadge value={value} prefix={label ? `${label}:` : undefined} locale={locale} />;
 }
