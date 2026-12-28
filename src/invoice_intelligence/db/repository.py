@@ -640,6 +640,15 @@ class DocumentRepository:
             await session.rollback()
             raise
 
+    async def delete_document(self, session: AsyncSession, doc_id: str) -> bool:
+        """Delete a document and cascade its related items, validation, runs, and chunks."""
+        record = await self.get_by_id(session, doc_id)
+        if record is None:
+            return False
+        await session.delete(record)
+        await session.commit()
+        return True
+
     async def list_document_chunks(
         self,
         session: AsyncSession,

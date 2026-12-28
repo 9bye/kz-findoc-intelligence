@@ -684,6 +684,15 @@ export default function HomePage() {
                 setSelectedDoc(updated);
                 void refresh(updated.document_id);
               }}
+              onDeleted={(deletedId, filename) => {
+                if (selectedIdRef.current === deletedId) {
+                  selectIdState(null);
+                  setSelectedDoc(null);
+                  syncUrl(null, activeTab);
+                }
+                setBanner({ kind: "ok", text: `Deleted ${filename}.` });
+                void refresh();
+              }}
               onRequestUpload={() => fileInputRef.current?.click()}
               retryBusy={busy}
             />
@@ -694,8 +703,9 @@ export default function HomePage() {
                   Financial document compliance workbench
                 </h2>
                 <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
-                  Inspect invoice and contract extractions, check Kazakhstan BIN/IIN, IBAN, and 12%
-                  VAT math, log immutable HITL decisions, and query clauses with grounded Hybrid RAG.
+                  Inspect invoice and contract extractions, check Kazakhstan BIN/IIN, IBAN, and
+                  KZ VAT (16% / 12% / 5% / 10%) math, log immutable HITL decisions, and query
+                  clauses with grounded Hybrid RAG.
                 </p>
 
                 <div className="mt-6 flex flex-wrap gap-2.5">

@@ -29,7 +29,6 @@ from invoice_intelligence.rag import (
 )
 from invoice_intelligence.rag.qa import _RawQAAnswer, _RawQACitation
 from invoice_intelligence.schemas import Invoice, LineItem, Party
-from invoice_intelligence.ui.client import ApiClient
 
 
 def _make_pdf_bytes(lines: list[str]) -> bytes:
@@ -449,12 +448,6 @@ def test_rag_api_end_to_end_reprocess_and_graceful_degradation(tmp_path: Path) -
                 ).status_code
                 == 422
             )
-
-            # ApiClient wrapper round-trip
-            api = ApiClient(client=client)
-            via_client = api.ask_document_qa(doc_id, "What is the penalty?", top_k=3)
-            assert via_client["answered"] is True
-            assert api.get_document_chunks(doc_id)["total_chunks"] >= 1
     finally:
         mock_http.close()
 

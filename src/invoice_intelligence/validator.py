@@ -86,7 +86,12 @@ class InvoiceValidator:
                     )
                 )
 
-        is_inclusive_vat = invoice.vat_mode in ("included_12", "included_16")
+        is_inclusive_vat = invoice.vat_mode in (
+            "included_16",
+            "included_12",
+            "included_10",
+            "included_5",
+        )
         if is_inclusive_vat:
             subtotal_matches = (
                 abs(_q2(line_sum) - _q2(invoice.subtotal)) <= self.tolerance
@@ -107,12 +112,22 @@ class InvoiceValidator:
                 )
             )
 
-        if invoice.vat_mode == "standard_12":
-            expected_vat: Decimal | None = _q2(invoice.subtotal * self.vat_rate)
-        elif invoice.vat_mode == "included_12":
-            expected_vat = _q2(invoice.total_amount * Decimal("12") / Decimal("112"))
+        if invoice.vat_mode == "standard_16":
+            expected_vat: Decimal | None = _q2(invoice.subtotal * Decimal("0.16"))
         elif invoice.vat_mode == "included_16":
             expected_vat = _q2(invoice.total_amount * Decimal("16") / Decimal("116"))
+        elif invoice.vat_mode == "standard_12":
+            expected_vat = _q2(invoice.subtotal * self.vat_rate)
+        elif invoice.vat_mode == "included_12":
+            expected_vat = _q2(invoice.total_amount * Decimal("12") / Decimal("112"))
+        elif invoice.vat_mode == "standard_10":
+            expected_vat = _q2(invoice.subtotal * Decimal("0.10"))
+        elif invoice.vat_mode == "included_10":
+            expected_vat = _q2(invoice.total_amount * Decimal("10") / Decimal("110"))
+        elif invoice.vat_mode == "standard_5":
+            expected_vat = _q2(invoice.subtotal * Decimal("0.05"))
+        elif invoice.vat_mode == "included_5":
+            expected_vat = _q2(invoice.total_amount * Decimal("5") / Decimal("105"))
         elif invoice.vat_mode in ("zero_0", "exempt"):
             expected_vat = Decimal("0.00")
         else:

@@ -211,3 +211,67 @@ def test_international_invoice_skips_kz_bin_iban_and_supports_other_tax() -> Non
     assert "INVALID_SUPPLIER_BIN" in {
         d.code for d in validator.validate(kz_missing_bin).discrepancies
     }
+
+
+def test_kz_2026_vat_rates_16_10_5() -> None:
+    validator = InvoiceValidator()
+
+    std16 = _valid_invoice(
+        subtotal=Decimal("100000.00"),
+        vat_mode="standard_16",
+        vat_amount=Decimal("16000.00"),
+        total_amount=Decimal("116000.00"),
+    )
+    assert validator.validate(std16).is_valid is True
+    bad_std16 = std16.model_copy(update={"vat_amount": Decimal("12000.00")})
+    assert "VAT_MISMATCH" in {d.code for d in validator.validate(bad_std16).discrepancies}
+
+    std10 = _valid_invoice(
+        subtotal=Decimal("100000.00"),
+        vat_mode="standard_10",
+        vat_amount=Decimal("10000.00"),
+        total_amount=Decimal("110000.00"),
+    )
+    assert validator.validate(std10).is_valid is True
+
+    inc10 = _valid_invoice(
+        line_items=[
+            LineItem(
+                description="Периодическое издание",
+                quantity=Decimal("1"),
+                unit_price=Decimal("110000.00"),
+                line_total=Decimal("110000.00"),
+            )
+        ],
+        subtotal=Decimal("110000.00"),
+        vat_mode="included_10",
+        vat_amount=Decimal("10000.00"),
+        total_amount=Decimal("110000.00"),
+    )
+    assert validator.validate(inc10).is_valid is True
+
+    std5 = _valid_invoice(
+        subtotal=Decimal("100000.00"),
+        vat_mode="standard_5",
+        vat_amount=Decimal("5000.00"),
+        total_amount=Decimal("105000.00"),
+    )
+    assert validator.validate(std5).is_valid is True
+
+    inc5 = _valid_invoice(
+        line_items=[
+            LineItem(
+                description="Лекарственное средство",
+                quantity=Decimal("1"),
+                unit_price=Decimal("105000.00"),
+                line_total=Decimal("105000.00"),
+            )
+        ],
+        subtotal=Decimal("105000.00"),
+        vat_mode="included_5",
+        vat_amount=Decimal("5000.00"),
+        total_amount=Decimal("105000.00"),
+    )
+    assert validator.validate(inc5).is_valid is True
+    bad_inc5 = inc5.model_copy(update={"vat_amount": Decimal("10000.00")})
+    assert "VAT_MISMATCH" in {d.code for d in validator.validate(bad_inc5).discrepancies}
