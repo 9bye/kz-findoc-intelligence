@@ -442,31 +442,41 @@ def create_app(
                         from reportlab.lib.pagesizes import A4
                         from reportlab.pdfgen import canvas as rl_canvas
 
+                        ascii_num = (
+                            inv.invoice_number.replace("ЭСФ", "ESF")
+                            .encode("ascii", "ignore")
+                            .decode("ascii")
+                            .strip()
+                        )
                         cv = rl_canvas.Canvas(str(pdf_path), pagesize=A4)
                         y = 780
                         cv.setFont("Helvetica-Bold", 13)
-                        cv.drawString(50, y, f"INVOICE ESF #{inv.invoice_number}")
+                        cv.drawString(50, y, f"INVOICE ESF #{ascii_num}")
                         cv.setFont("Helvetica", 10)
                         y -= 24
                         cv.drawString(
                             50, y, f"Invoice Date: {inv.invoice_date} | Due Date: {inv.due_date}"
                         )
-                        y -= 20
+                        y -= 22
+                        cv.drawString(50, y, "Supplier: TOO Kazakh Cloud Systems")
+                        y -= 16
                         cv.drawString(
                             50, y,
                             f"Supplier BIN/IIN: {inv.supplier.bin_iin} | IBAN: {inv.supplier.iban}",
                         )
-                        y -= 18
+                        y -= 20
+                        cv.drawString(50, y, "Buyer: TOO Nur-Soft Integration")
+                        y -= 16
                         cv.drawString(
                             50, y,
                             f"Buyer BIN/IIN: {inv.buyer.bin_iin} | IBAN: {inv.buyer.iban}",
                         )
                         y -= 24
-                        for item in inv.line_items:
+                        for line_idx, item in enumerate(inv.line_items, start=1):
                             cv.drawString(
                                 50, y,
-                                f"Service item qty={item.quantity} price={item.unit_price:.2f} "
-                                f"total={item.line_total:.2f}",
+                                f"Cloud gateway support #{line_idx} qty={item.quantity} "
+                                f"price={item.unit_price:.2f} total={item.line_total:.2f}",
                             )
                             y -= 16
                         y -= 10
@@ -496,7 +506,13 @@ def create_app(
         # Fast-path idempotency by deterministic demo filename so healthy rows
         # never duplicate PDFs or waste Gemini quota, while failed/stalled rows
         # self-heal cleanly on retry.
-        _healthy_demo_statuses = ("processed", "quarantined")
+        def _is_healthy_demo(row: DocumentRecord | None) -> bool:
+            if row is None:
+                return False
+            if row.status not in ("processed", "quarantined"):
+                return False
+            return "\u25a0" not in (row.invoice_number or "")
+
         async with session_factory() as session:
             existing_rows, _ = await repo.list_documents(session, limit=200)
             by_filename = {row.filename: row for row in existing_rows}
@@ -504,8 +520,7 @@ def create_app(
         specs_to_build = [
             spec
             for spec in demo_specs
-            if spec[0] not in by_filename
-            or by_filename[spec[0]].status not in _healthy_demo_statuses
+            if not _is_healthy_demo(by_filename.get(spec[0]))
         ]
         pdfs = (
             await anyio.to_thread.run_sync(_build_demo_pdfs)
@@ -517,7 +532,8 @@ def create_app(
 
         for fname, scenario, _seed in demo_specs:
             existing = by_filename.get(fname)
-            if existing is not None and existing.status in _healthy_demo_statuses:
+            if _is_healthy_demo(existing):
+                assert existing is not None
                 seeded.append(
                     {
                         "filename": fname,

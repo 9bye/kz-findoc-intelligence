@@ -187,7 +187,7 @@ export async function uploadPdfDocument(file: File): Promise<{
 }> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/documents?sync=true`, {
+  const res = await fetch(`${API_BASE}/documents?sync=true&retry=true`, {
     method: "POST",
     body: form,
   });

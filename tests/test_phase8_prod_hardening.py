@@ -609,5 +609,26 @@ async def test_demo_seed_heals_failed_record(tmp_path: Path) -> None:
                 assert by_sc_2["valid"]["idempotent_replay"] is False
                 assert by_sc_2["valid"]["document_id"] == by_sc_1["valid"]["document_id"]
                 assert by_sc_2["prompt_injection"]["idempotent_replay"] is True
+
+                # Direct PDF upload with retry=true recovers a failed document in place.
+                should_fail["flag"] = True
+                pdf_bytes = _make_pdf_bytes(1, "Invoice KZ-RETRY-001 Total 112 KZT")
+                up1 = await client.post(
+                    "/documents?sync=true&retry=true",
+                    files={"file": ("KZ_RETRY_001.pdf", pdf_bytes, "application/pdf")},
+                )
+                assert up1.status_code == 201
+                doc_id = up1.json()["document_id"]
+                assert up1.json()["status"] == "failed"
+
+                should_fail["flag"] = False
+                up2 = await client.post(
+                    "/documents?sync=true&retry=true",
+                    files={"file": ("KZ_RETRY_001.pdf", pdf_bytes, "application/pdf")},
+                )
+                assert up2.status_code in (200, 201)
+                assert up2.json()["document_id"] == doc_id
+                assert up2.json()["status"] == "processed"
+                assert up2.json()["idempotent_replay"] is False
     finally:
         mock_http.close()
