@@ -3,82 +3,124 @@
 @theme inline {
   --font-sans: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-serif: var(--font-source-serif-4), Georgia, Cambria, "Times New Roman", serif;
 }
 
 :root {
   color-scheme: light;
 
-  /* Surfaces */
-  --canvas: #f5f3ee;
-  --surface: #ffffff;
-  --surface-subtle: #faf9f6;
-  --rail: #ece9e0;
-  --rail-hover: #e3dfd4;
+  /* Neutral Monochrome Surfaces (Light) */
+  --bg: #ffffff;
+  --bg-subtle: #f7f7f8;
+  --bg-hover: #efeff1;
 
   /* Hairlines */
-  --border: #ddd8cc;
-  --border-strong: #c9c2b3;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
 
-  /* Text hierarchy */
-  --ink: #12161b;
-  --ink-secondary: #4a545e;
-  --ink-muted: #5f6973;
+  /* Text Hierarchy */
+  --ink: #09090b;
+  --ink-secondary: #52525b;
+  --ink-muted: #71717a;
 
-  /* Sovereign Pine-Emerald brand accent */
-  --brand: #0d5c4b;
-  --brand-hover: #09473a;
-  --brand-wash: #e6f2ee;
-  --brand-ink: #0b473a;
-  --brand-border: #a8d4c6;
+  /* Kazakhstan Sky-Cobalt Accent */
+  --accent: #0057b8;
+  --accent-hover: #004696;
+  --accent-wash: #eff6ff;
+  --accent-ink: #004696;
 
-  /* Semantic status palette */
-  --ok-ink: #0e6647;
-  --ok-bg: #e7f4ee;
-  --ok-border: #b9dfcd;
+  /* Status Colors (used strictly for real verdicts and alerts) */
+  --ok-ink: #15803d;
+  --ok-bg: #f0fdf4;
+  --ok-border: #bbf7d0;
 
-  --warn-ink: #8f4b00;
-  --warn-bg: #fcf2e1;
-  --warn-border: #ebcd9d;
+  --warn-ink: #b45309;
+  --warn-bg: #fffbeb;
+  --warn-border: #fde68a;
 
-  --danger-ink: #a12028;
-  --danger-bg: #fbeaeb;
-  --danger-border: #eabac0;
+  --danger-ink: #dc2626;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
 
-  --info-ink: #1a4e8a;
-  --info-bg: #e9f1fa;
-  --info-border: #bdd4ee;
+  --info-ink: #0369a1;
+  --info-bg: #f0f9ff;
+  --info-border: #bae6fd;
 
-  --neutral-ink: #434d57;
-  --neutral-bg: #efece5;
-  --neutral-border: #d5cfc1;
+  --neutral-ink: #52525b;
+  --neutral-bg: #f4f4f5;
+  --neutral-border: #e4e4e7;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Explicitly composed Obsidian Dark */
+  --bg: #09090b;
+  --bg-subtle: #121215;
+  --bg-hover: #1b1b1f;
+
+  /* Hairlines */
+  --border: #27272a;
+  --border-strong: #3f3f46;
+
+  /* Text Hierarchy */
+  --ink: #fafafa;
+  --ink-secondary: #a1a1aa;
+  --ink-muted: #8e8e98;
+
+  /* Kazakhstan Sky-Cobalt Accent (brightened for dark contrast) */
+  --accent: #3b9bff;
+  --accent-hover: #60afff;
+  --accent-wash: rgba(59, 155, 255, 0.12);
+  --accent-ink: #7cc0ff;
+
+  /* Dark Semantic Status Colors (>= 4.5:1) */
+  --ok-ink: #4ade80;
+  --ok-bg: #0f2418;
+  --ok-border: #1e4d31;
+
+  --warn-ink: #fbbf24;
+  --warn-bg: #291e0b;
+  --warn-border: #5c4112;
+
+  --danger-ink: #f87171;
+  --danger-bg: #2a1215;
+  --danger-border: #63242b;
+
+  --info-ink: #38bdf8;
+  --info-bg: #0d2233;
+  --info-border: #1c4a6e;
+
+  --neutral-ink: #d4d4d8;
+  --neutral-bg: #18181b;
+  --neutral-border: #27272a;
 }
 
 html,
 body {
-  background-color: var(--canvas);
+  background-color: var(--bg);
   color: var(--ink);
 }
 
 ::selection {
-  background-color: var(--brand-wash);
-  color: var(--brand-ink);
+  background-color: var(--accent-wash);
+  color: var(--accent-ink);
 }
 
 input,
 textarea,
 select {
-  caret-color: var(--brand);
+  caret-color: var(--accent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   text-wrap: balance;
 }
 
@@ -90,7 +132,22 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle archival scrollbars */
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ink-muted);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -110,10 +167,6 @@ p {
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: content-box;
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background-color: #a9a190;
 }
 
 @media (prefers-reduced-motion: reduce) {

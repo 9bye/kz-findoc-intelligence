@@ -409,3 +409,205 @@ async def test_demo_seed_endpoint_disabled_and_idempotent(tmp_path: Path) -> Non
                 assert all(item["idempotent_replay"] is True for item in body2["seeded"])
     finally:
         mock_http.close()
+
+
+def test_openai_model_failover_on_503_for_extractor_and_qa(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_models: list[str] = []
+
+    valid_invoice = {
+        "invoice_number": "KZ-FB-001",
+        "invoice_date": "2026-02-10",
+        "delivery_date": "2026-02-09",
+        "due_date": "2026-02-20",
+        "currency": "KZT",
+        "supplier": {
+            "name": "TOO Fallback Supplier",
+            "bin_iin": "020950823971",
+            "iban": None,
+            "address": "Almaty",
+        },
+        "buyer": {
+            "name": "TOO Fallback Buyer",
+            "bin_iin": "190660252032",
+            "iban": None,
+            "address": "Astana",
+        },
+        "line_items": [
+            {
+                "description": "Audit",
+                "quantity": "1",
+                "unit_price": "100.00",
+                "line_total": "100.00",
+            }
+        ],
+        "subtotal": "100.00",
+        "vat_mode": "standard_12",
+        "vat_amount": "12.00",
+        "total_amount": "112.00",
+    }
+
+    def _mock_transport(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        model = str(body["model"])
+        seen_models.append(model)
+        if model == "gemini-helium":
+            return httpx.Response(status_code=503, request=request, text="Overloaded")
+        return httpx.Response(
+            status_code=200,
+            request=request,
+            json={
+                "choices": [{"message": {"content": json.dumps(valid_invoice)}}],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 40},
+            },
+        )
+
+    settings = Settings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_api_key="test-key",
+        openai_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        openai_model="gemini-helium",
+        openai_fallback_models="gemini-3.5-flash-lite, gemini-3.1-flash-lite",
+    )
+    assert settings.openai_model_candidates == [
+        "gemini-helium",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+
+    mock_http = httpx.Client(transport=httpx.MockTransport(_mock_transport))
+    try:
+        extractor = LLMExtractor(
+            settings=settings,
+            http_client=mock_http,
+            max_attempts=1,
+            retry_wait_seconds=0,
+        )
+        res = extractor.extract("Invoice KZ-FB-001 112 KZT")
+        assert res.model == "gemini-3.5-flash-lite"
+        assert seen_models == ["gemini-helium", "gemini-3.5-flash-lite"]
+    finally:
+        mock_http.close()
+
+    qa_models: list[str] = []
+
+    def _fake_qa_post(
+        url: str,
+        *,
+        headers: dict[str, str],
+        json: dict[str, object],
+        timeout: float,
+    ) -> httpx.Response:
+        model = str(json["model"])
+        qa_models.append(model)
+        if model == "gemini-helium":
+            return httpx.Response(
+                status_code=503,
+                request=httpx.Request("POST", url),
+                text="Overloaded",
+            )
+        answer_json = '{"answered": false, "answer": "No evidence.", "citations": []}'
+        return httpx.Response(
+            status_code=200,
+            request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": answer_json}}]},
+        )
+
+    monkeypatch.setattr(httpx, "post", _fake_qa_post)
+    qa = ContractQAEngine(settings)
+    raw = qa._call_openai("sys", "usr")
+    assert raw.answered is False
+    assert qa.model_name == "gemini-3.5-flash-lite"
+    assert qa_models == ["gemini-helium", "gemini-3.5-flash-lite"]
+
+
+@pytest.mark.asyncio
+async def test_demo_seed_heals_failed_record(tmp_path: Path) -> None:
+    db_path = tmp_path / "seed_heal.db"
+    settings = Settings(
+        _env_file=None,
+        app_env="testing",
+        llm_provider="local",
+        database_url=f"sqlite+aiosqlite:///{db_path.as_posix()}",
+        enable_demo_seed_endpoint=True,
+        rag_enabled=False,
+    )
+    should_fail = {"flag": True}
+
+    def _mock_ollama(request: httpx.Request) -> httpx.Response:
+        if should_fail["flag"]:
+            return httpx.Response(status_code=503, request=request, text="Temporary failure")
+        payload = {
+            "invoice_number": "DEMO-HEAL-001",
+            "invoice_date": "2026-02-10",
+            "delivery_date": "2026-02-09",
+            "due_date": "2026-02-20",
+            "currency": "KZT",
+            "supplier": {
+                "name": "TOO Demo Supplier",
+                "bin_iin": "020950823971",
+                "iban": None,
+                "address": "Almaty",
+            },
+            "buyer": {
+                "name": "TOO Demo Buyer",
+                "bin_iin": "190660252032",
+                "iban": None,
+                "address": "Astana",
+            },
+            "line_items": [
+                {
+                    "description": "Service",
+                    "quantity": "1",
+                    "unit_price": "100.00",
+                    "line_total": "100.00",
+                }
+            ],
+            "subtotal": "100.00",
+            "vat_mode": "standard_12",
+            "vat_amount": "12.00",
+            "total_amount": "112.00",
+        }
+        return httpx.Response(
+            status_code=200,
+            request=request,
+            json={
+                "message": {"content": json.dumps(payload)},
+                "prompt_eval_count": 80,
+                "eval_count": 40,
+            },
+        )
+
+    mock_http = httpx.Client(transport=httpx.MockTransport(_mock_ollama))
+    extractor = LLMExtractor(
+        settings=settings,
+        http_client=mock_http,
+        max_attempts=1,
+        retry_wait_seconds=0,
+    )
+    app = create_app(
+        settings=settings,
+        pipeline=InvoicePipeline(settings=settings, extractor=extractor),
+        auto_create_tables=True,
+    )
+    try:
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                r1 = await client.post("/demo/seed")
+                assert r1.status_code == 200
+                by_sc_1 = {item["scenario"]: item for item in r1.json()["seeded"]}
+                assert by_sc_1["valid"]["status"] == "failed"
+
+                should_fail["flag"] = False
+                r2 = await client.post("/demo/seed")
+                assert r2.status_code == 200
+                by_sc_2 = {item["scenario"]: item for item in r2.json()["seeded"]}
+                assert by_sc_2["valid"]["status"] == "processed"
+                assert by_sc_2["valid"]["idempotent_replay"] is False
+                assert by_sc_2["valid"]["document_id"] == by_sc_1["valid"]["document_id"]
+                assert by_sc_2["prompt_injection"]["idempotent_replay"] is True
+    finally:
+        mock_http.close()

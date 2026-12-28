@@ -5,8 +5,8 @@ import {
   AlertCircle,
   CheckCircle2,
   CornerDownLeft,
+  RotateCw,
   ShieldAlert,
-  ShieldCheck,
 } from "lucide-react";
 import {
   askDocumentQA,
@@ -17,7 +17,7 @@ import {
 import { StatusBadge } from "./Badge";
 import { PipelineRibbon } from "./PipelineRibbon";
 
-type TabKey = "audit" | "review" | "qa";
+export type InspectorTab = "audit" | "review" | "qa";
 
 const QUICK_QUESTIONS = [
   "What is the total amount and VAT mode?",
@@ -31,11 +31,12 @@ function formatMoney(value: unknown, currency?: unknown): string {
   const raw = String(value).replace(/\s+/g, "").replace(",", ".");
   const num = Number(raw);
   if (!Number.isFinite(num)) return String(value);
-  const formatted = num.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  const spaced = formatted.replace(/,/g, "\u00a0");
+  const spaced = num
+    .toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+    .replace(/,/g, "\u00a0");
   return currency ? `${spaced} ${String(currency)}` : spaced;
 }
 
@@ -46,7 +47,11 @@ function formatDateTime(iso: string | null | undefined): string {
   return dt.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
-function extractParty(obj: unknown): { name: string | null; bin: string | null; iban: string | null } {
+function extractParty(obj: unknown): {
+  name: string | null;
+  bin: string | null;
+  iban: string | null;
+} {
   if (!obj || typeof obj !== "object") return { name: null, bin: null, iban: null };
   const rec = obj as Record<string, unknown>;
   return {
@@ -58,12 +63,21 @@ function extractParty(obj: unknown): { name: string | null; bin: string | null; 
 
 export function DocumentInspector({
   doc,
+  activeTab,
+  onTabChange,
   onUpdated,
+  onRetryDemo,
+  onRequestUpload,
+  retryBusy,
 }: {
   doc: DocumentDetail;
+  activeTab: InspectorTab;
+  onTabChange: (tab: InspectorTab) => void;
   onUpdated: (updated: DocumentDetail) => void;
+  onRetryDemo: () => void;
+  onRequestUpload: () => void;
+  retryBusy: boolean;
 }) {
-  const [tab, setTab] = useState<TabKey>("audit");
   const [decision, setDecision] = useState<"approved" | "edited" | "rejected">("approved");
   const [reviewer, setReviewer] = useState("auditor@demo.kz");
   const [notes, setNotes] = useState("");
@@ -76,7 +90,6 @@ export function DocumentInspector({
   const [qaError, setQaError] = useState<string | null>(null);
   const [qaHistory, setQaHistory] = useState<ContractQAResponse[]>([]);
 
-  // Reset per-document transient state whenever the user selects a different document.
   useEffect(() => {
     setQaHistory([]);
     setQaError(null);
@@ -106,9 +119,8 @@ export function DocumentInspector({
       ? Object.entries(doc.evidence as Record<string, Record<string, unknown>>)
       : [];
 
-  const docNumber = String(extracted.invoice_number ?? extracted.document_number ?? "—");
-  const docDate = String(extracted.invoice_date ?? extracted.document_date ?? "—");
-  const headlineTotal = extracted.total_amount;
+  const isDemoDoc = doc.filename.startsWith("demo_");
+  const needsRetry = doc.status === "failed" || doc.status === "processing";
 
   async function handleReviewSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -126,7 +138,7 @@ export function DocumentInspector({
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
       });
       onUpdated(updated);
-      setReviewMsg({ kind: "ok", text: `Audit decision saved as "${decision}".` });
+      setReviewMsg({ kind: "ok", text: `Saved audit decision: ${decision}.` });
     } catch (err) {
       setReviewMsg({
         kind: "err",
@@ -154,28 +166,29 @@ export function DocumentInspector({
   }
 
   return (
-    <article className="flex h-full flex-col bg-[var(--surface)]">
-      {/* Dossier Masthead */}
+    <article className="flex h-full flex-col bg-[var(--bg)]">
+      {/* Masthead */}
       <header className="border-b border-[var(--border)] px-5 pb-4 pt-5 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate font-serif text-xl font-semibold tracking-[-0.015em] text-[var(--ink)] sm:text-[22px]">
+            <h2 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink)] sm:text-[20px]">
               {doc.filename}
             </h2>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
               <span>ID {doc.document_id.slice(0, 8)}</span>
-              <span aria-hidden>·</span>
-              <span>{doc.page_count} {doc.page_count === 1 ? "page" : "pages"}</span>
-              <span aria-hidden>·</span>
+              <span>
+                {doc.page_count} {doc.page_count === 1 ? "page" : "pages"}
+              </span>
               <span>SHA-256 {doc.content_sha256.slice(0, 12)}</span>
-              <span aria-hidden>·</span>
               <span>{formatDateTime(doc.created_at)}</span>
-            </p>
+            </div>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <StatusBadge value={doc.status} />
-            {doc.review_status ? <StatusBadge value={doc.review_status} prefix="Gate:" /> : null}
+            {doc.review_status && doc.review_status !== "auto_accepted" ? (
+              <StatusBadge value={doc.review_status} prefix="Gate:" />
+            ) : null}
             {doc.human_review_decision ? (
               <StatusBadge value={doc.human_review_decision} prefix="Audit:" />
             ) : null}
@@ -183,62 +196,105 @@ export function DocumentInspector({
         </div>
       </header>
 
-      {/* Signature Move: 5-Stage Audit Pipeline Ribbon */}
+      {/* Monochrome Pipeline Stepper */}
       <PipelineRibbon doc={doc} />
 
       {/* Underline Tab Bar */}
       <nav
         role="tablist"
         aria-label="Document dossier views"
-        className="flex gap-6 border-b border-[var(--border)] px-5 sm:px-6"
+        className="flex items-center gap-6 border-b border-[var(--border)] px-5 sm:px-6"
       >
         {(
           [
-            { id: "audit", label: "Audit Sheet" },
-            { id: "review", label: "HITL Decision" },
-            { id: "qa", label: "Contract Q&A" },
-          ] as Array<{ id: TabKey; label: string }>
-        ).map(({ id, label }) => {
-          const active = tab === id;
+            { id: "audit", label: "Audit sheet", keyHint: "1" },
+            { id: "review", label: "HITL decision", keyHint: "2" },
+            { id: "qa", label: "Contract Q&A", keyHint: "3" },
+          ] as Array<{ id: InspectorTab; label: string; keyHint: string }>
+        ).map(({ id, label, keyHint }) => {
+          const active = activeTab === id;
           return (
             <button
               key={id}
               role="tab"
               type="button"
               aria-selected={active}
-              onClick={() => setTab(id)}
-              className={`relative -mb-px border-b-2 py-3 text-[13px] font-medium transition-colors duration-150 ${
+              onClick={() => onTabChange(id)}
+              className={`relative -mb-px inline-flex items-center gap-2 border-b-2 py-3 text-[13px] font-medium transition-colors duration-150 ${
                 active
-                  ? "border-[var(--brand)] text-[var(--ink)]"
+                  ? "border-[var(--accent)] text-[var(--ink)]"
                   : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
-              {label}
+              <span>{label}</span>
               {id === "review" && doc.extraction_runs.length > 0 ? (
-                <span className="ml-1.5 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
                   {doc.extraction_runs.length}
                 </span>
               ) : null}
+              <kbd className="hidden sm:inline-flex">{keyHint}</kbd>
             </button>
           );
         })}
       </nav>
 
-      {/* Active Tab Body */}
+      {/* Tab Body */}
       <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-        {tab === "audit" && (
+        {activeTab === "audit" && (
           <div className="space-y-6">
-            {/* Priority Alerts (Guardrail / Processing Error) */}
+            {/* Inline Actionable Recovery Strip */}
+            {needsRetry && (
+              <section
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3 text-[13px] ${
+                  doc.status === "failed"
+                    ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
+                    : "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-ink)]"
+                }`}
+                role="alert"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">
+                    {doc.status === "failed"
+                      ? "Extraction failed"
+                      : "Document appears interrupted in processing"}
+                  </p>
+                  <p className="mt-0.5 text-[12px]">
+                    {doc.error_message ||
+                      "The upstream Gemini API call timed out or returned 503. Retry to re-run extraction with automatic fallback models."}
+                  </p>
+                </div>
+                {isDemoDoc ? (
+                  <button
+                    type="button"
+                    onClick={onRetryDemo}
+                    disabled={retryBusy}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>{retryBusy ? "Retrying…" : "Retry demo samples"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onRequestUpload}
+                    disabled={retryBusy}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  >
+                    Upload PDF to retry
+                  </button>
+                )}
+              </section>
+            )}
+
+            {/* Guardrail Quarantine */}
             {!doc.guardrail.is_safe && (
               <section
-                className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-ink)]"
+                className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-ink)]"
                 role="alert"
               >
                 <div className="flex items-center gap-2 font-semibold">
                   <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span>
-                    Guardrail Quarantine (risk: {doc.guardrail.risk_level})
-                  </span>
+                  <span>Guardrail quarantine (risk: {doc.guardrail.risk_level})</span>
                 </div>
                 {doc.guardrail.findings.length > 0 ? (
                   <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[12px]">
@@ -250,23 +306,10 @@ export function DocumentInspector({
               </section>
             )}
 
-            {doc.error_message && (
-              <section
-                className="flex items-start gap-2.5 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger-ink)]"
-                role="alert"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
-                <div>
-                  <p className="font-semibold">Processing error</p>
-                  <p className="mt-0.5 text-[12px]">{doc.error_message}</p>
-                </div>
-              </section>
-            )}
-
-            {/* KZ Compliance Verdict Strip */}
+            {/* KZ Compliance Verdict */}
             {doc.validation_summary && (
               <section
-                className={`rounded-lg border px-4 py-3 ${
+                className={`rounded-md border px-4 py-3 ${
                   doc.validation_summary.is_valid
                     ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
                     : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
@@ -279,8 +322,10 @@ export function DocumentInspector({
                     ) : (
                       <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                     )}
-                    KZ Compliance Verdict:{" "}
-                    {doc.validation_summary.is_valid ? "Valid" : "Discrepancies Found"}
+                    <span>
+                      KZ compliance verdict:{" "}
+                      {doc.validation_summary.is_valid ? "Valid" : "Discrepancies found"}
+                    </span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums">
                     {doc.validation_summary.discrepancy_count}{" "}
@@ -293,36 +338,31 @@ export function DocumentInspector({
               </section>
             )}
 
-            {/* Financial Key-Value Ledger */}
+            {/* Extracted Financial Record */}
             {doc.extracted && (
               <section>
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-2">
-                  <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
-                    Extracted Financial Record
+                  <h3 className="text-[13px] font-semibold text-[var(--ink)]">
+                    Extracted record
                   </h3>
-                  {headlineTotal !== undefined && headlineTotal !== null ? (
-                    <div className="font-mono text-lg font-semibold text-[var(--ink)] tabular-nums">
-                      {formatMoney(headlineTotal, currency)}
+                  {extracted.total_amount !== undefined && extracted.total_amount !== null ? (
+                    <div className="font-mono text-[18px] font-semibold text-[var(--ink)] tabular-nums">
+                      {formatMoney(extracted.total_amount, currency)}
                     </div>
                   ) : null}
                 </div>
 
                 <dl className="grid grid-cols-2 border-b border-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
                   {[
-                    ["Document No.", docNumber, true],
-                    ["Date", docDate, true],
+                    ["Document no.", String(extracted.invoice_number ?? extracted.document_number ?? "—"), true],
+                    ["Date", String(extracted.invoice_date ?? extracted.document_date ?? "—"), true],
                     ["Currency", String(currency ?? "—"), true],
                     ["Subtotal", formatMoney(extracted.subtotal), true],
-                    ["VAT Mode", String(extracted.vat_mode ?? "—"), false],
-                    ["VAT Amount", formatMoney(extracted.vat_amount), true],
+                    ["VAT mode", String(extracted.vat_mode ?? "—"), false],
+                    ["VAT amount", formatMoney(extracted.vat_amount), true],
                   ].map(([label, val, isMono]) => (
-                    <div
-                      key={String(label)}
-                      className="border-r border-[var(--border)] px-3 py-3 first:pl-0 last:border-r-0 [&:nth-child(2n)]:border-r-0 sm:[&:nth-child(2n)]:border-r sm:[&:nth-child(3n)]:border-r-0 lg:[&:nth-child(3n)]:border-r lg:last:border-r-0"
-                    >
-                      <dt className="text-[11px] font-medium text-[var(--ink-muted)]">
-                        {String(label)}
-                      </dt>
+                    <div key={String(label)} className="px-3 py-3 first:pl-0">
+                      <dt className="text-[11px] text-[var(--ink-muted)]">{String(label)}</dt>
                       <dd
                         className={`mt-1 truncate text-[13px] font-medium text-[var(--ink)] ${
                           isMono ? "font-mono tabular-nums" : ""
@@ -338,28 +378,24 @@ export function DocumentInspector({
                 {(supplier.name || buyer.name) && (
                   <div className="grid grid-cols-1 gap-4 border-b border-[var(--border)] py-3 sm:grid-cols-2">
                     <div>
-                      <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                        Supplier / Counterparty
-                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">Supplier</div>
                       <div className="mt-0.5 text-[13px] font-medium text-[var(--ink)]">
                         {supplier.name ?? "—"}
                       </div>
                       {(supplier.bin || supplier.iban) && (
-                        <div className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                        <div className="mt-0.5 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
                           {supplier.bin ? <span>BIN/IIN {supplier.bin}</span> : null}
                           {supplier.iban ? <span>IBAN {supplier.iban}</span> : null}
                         </div>
                       )}
                     </div>
                     <div>
-                      <div className="text-[11px] font-medium text-[var(--ink-muted)]">
-                        Buyer / Customer
-                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">Buyer</div>
                       <div className="mt-0.5 text-[13px] font-medium text-[var(--ink)]">
                         {buyer.name ?? "—"}
                       </div>
                       {(buyer.bin || buyer.iban) && (
-                        <div className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                        <div className="mt-0.5 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
                           {buyer.bin ? <span>BIN/IIN {buyer.bin}</span> : null}
                           {buyer.iban ? <span>IBAN {buyer.iban}</span> : null}
                         </div>
@@ -370,26 +406,26 @@ export function DocumentInspector({
               </section>
             )}
 
-            {/* Line Items Accounting Table */}
+            {/* Line Items Table */}
             {lineItems.length > 0 && (
               <section>
-                <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
-                  Line Items ({lineItems.length})
+                <h3 className="mb-2 text-[13px] font-semibold text-[var(--ink)]">
+                  Line items ({lineItems.length})
                 </h3>
                 <div className="overflow-x-auto border-y border-[var(--border)]">
                   <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--ink-secondary)]">
+                    <thead className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[12px] font-medium text-[var(--ink-secondary)]">
                       <tr>
-                        <th className="py-2 pr-4">Description</th>
+                        <th className="py-2 pr-4 pl-2">Description</th>
                         <th className="px-3 py-2 text-right">Qty</th>
-                        <th className="px-3 py-2 text-right">Unit Price</th>
-                        <th className="py-2 pl-3 text-right">Line Total</th>
+                        <th className="px-3 py-2 text-right">Unit price</th>
+                        <th className="py-2 pl-3 pr-2 text-right">Line total</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]">
                       {lineItems.map((item, idx) => (
-                        <tr key={idx} className="hover:bg-[var(--surface-subtle)]">
-                          <td className="py-2.5 pr-4 text-[var(--ink)]">
+                        <tr key={idx} className="hover:bg-[var(--bg-subtle)]">
+                          <td className="py-2.5 pr-4 pl-2 text-[var(--ink)]">
                             {String(item.description ?? "—")}
                           </td>
                           <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
@@ -398,7 +434,7 @@ export function DocumentInspector({
                           <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
                             {formatMoney(item.unit_price)}
                           </td>
-                          <td className="py-2.5 pl-3 text-right font-mono text-[12px] font-medium text-[var(--ink)] tabular-nums">
+                          <td className="py-2.5 pl-3 pr-2 text-right font-mono text-[12px] font-medium text-[var(--ink)] tabular-nums">
                             {formatMoney(item.line_total)}
                           </td>
                         </tr>
@@ -409,18 +445,17 @@ export function DocumentInspector({
               </section>
             )}
 
-            {/* PII Masking Ledger */}
+            {/* PII Masking Counts */}
             {piiEntries.length > 0 && (
               <section className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border)] pb-4 text-[12px]">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--brand)]" strokeWidth={1.75} />
-                  PII masked before LLM &amp; RAG:
+                <span className="font-medium text-[var(--ink-secondary)]">
+                  PII masked before LLM and RAG calls
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {piiEntries.map(([key, count]) => (
                     <span
                       key={key}
-                      className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink)] tabular-nums"
+                      className="rounded border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink)] tabular-nums"
                     >
                       {key}: {count}
                     </span>
@@ -429,11 +464,11 @@ export function DocumentInspector({
               </section>
             )}
 
-            {/* Evidence Spans */}
+            {/* Field Evidence */}
             {evidenceEntries.length > 0 && (
               <section>
-                <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
-                  PII-Safe Field Evidence
+                <h3 className="mb-2 text-[13px] font-semibold text-[var(--ink)]">
+                  Field evidence
                 </h3>
                 <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                   {evidenceEntries.slice(0, 10).map(([field, ev]) => (
@@ -442,8 +477,8 @@ export function DocumentInspector({
                       className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[12px] font-semibold text-[var(--brand-ink)]">
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono text-[12px] font-medium text-[var(--accent-ink)]">
                             {field}
                           </span>
                           {ev.source_page ? (
@@ -464,29 +499,35 @@ export function DocumentInspector({
                 </ul>
               </section>
             )}
+
+            {/* Honest empty body when extracted is null and not failed/quarantined */}
+            {!doc.extracted && doc.guardrail.is_safe && !needsRetry && (
+              <p className="text-[13px] text-[var(--ink-muted)]">
+                No structured financial record has been extracted for this document yet.
+              </p>
+            )}
           </div>
         )}
 
-        {tab === "review" && (
+        {activeTab === "review" && (
           <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
-            {/* Audit Decision Form */}
+            {/* Audit Form */}
             <section className="xl:col-span-6">
-              <h3 className="border-b border-[var(--border)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
-                Human-in-the-Loop Decision
+              <h3 className="border-b border-[var(--border)] pb-2 text-[13px] font-semibold text-[var(--ink)]">
+                Human-in-the-loop decision
               </h3>
 
               {doc.human_review_decision && (
-                <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--ink-secondary)]">
+                <div className="mt-3 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--ink-secondary)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium text-[var(--ink)]">Current audit stamp</span>
                     <StatusBadge value={doc.human_review_decision} />
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
-                    {doc.reviewed_by ?? "unknown"} · {formatDateTime(doc.reviewed_at)}
-                  </p>
-                  {doc.review_notes ? (
-                    <p className="mt-1 text-[var(--ink-secondary)]">{doc.review_notes}</p>
-                  ) : null}
+                  <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--ink-muted)]">
+                    <span>{doc.reviewed_by ?? "unknown"}</span>
+                    <span>{formatDateTime(doc.reviewed_at)}</span>
+                  </div>
+                  {doc.review_notes ? <p className="mt-1">{doc.review_notes}</p> : null}
                 </div>
               )}
 
@@ -499,7 +540,7 @@ export function DocumentInspector({
                     {(
                       [
                         { id: "approved", label: "Approve" },
-                        { id: "edited", label: "Edit & Override" },
+                        { id: "edited", label: "Override total" },
                         { id: "rejected", label: "Reject" },
                       ] as const
                     ).map((opt) => {
@@ -512,8 +553,8 @@ export function DocumentInspector({
                           aria-pressed={active}
                           className={`rounded-md border px-3 py-2 text-[12px] font-medium transition-colors duration-150 ${
                             active
-                              ? "border-[var(--brand)] bg-[var(--brand-wash)] text-[var(--brand-ink)]"
-                              : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+                              ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                              : "border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
                           }`}
                         >
                           {opt.label}
@@ -529,7 +570,7 @@ export function DocumentInspector({
                     <input
                       value={reviewer}
                       onChange={(e) => setReviewer(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] focus:border-[var(--brand)] focus:outline-none"
+                      className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-base text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
                     />
                   </label>
                   {decision === "edited" && (
@@ -538,8 +579,8 @@ export function DocumentInspector({
                       <input
                         value={totalOverride}
                         onChange={(e) => setTotalOverride(e.target.value)}
-                        placeholder="e.g. 6065920.00"
-                        className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-[13px] text-[var(--ink)] tabular-nums focus:border-[var(--brand)] focus:outline-none"
+                        placeholder="6065920.00"
+                        className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 font-mono text-base text-[var(--ink)] tabular-nums focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
                       />
                     </label>
                   )}
@@ -551,8 +592,8 @@ export function DocumentInspector({
                     rows={3}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Record compliance justification or discrepancy resolution..."
-                    className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] focus:border-[var(--brand)] focus:outline-none"
+                    placeholder="Reason for approval, correction, or rejection"
+                    className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-base text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
                   />
                 </label>
 
@@ -560,9 +601,9 @@ export function DocumentInspector({
                   <button
                     type="submit"
                     disabled={reviewBusy}
-                    className="rounded-md bg-[var(--brand)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-55"
+                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
                   >
-                    {reviewBusy ? "Saving..." : "Submit Audit Decision"}
+                    {reviewBusy ? "Saving…" : "Save audit decision"}
                   </button>
                   {reviewMsg && (
                     <p
@@ -579,10 +620,10 @@ export function DocumentInspector({
               </form>
             </section>
 
-            {/* Immutable Extraction Runs Table */}
+            {/* Extraction Runs Table */}
             <section className="xl:col-span-6">
-              <h3 className="border-b border-[var(--border)] pb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
-                Immutable Extraction Runs ({doc.extraction_runs.length})
+              <h3 className="border-b border-[var(--border)] pb-2 text-[13px] font-semibold text-[var(--ink)]">
+                Extraction runs ({doc.extraction_runs.length})
               </h3>
               {doc.extraction_runs.length === 0 ? (
                 <p className="mt-3 text-[13px] text-[var(--ink-muted)]">
@@ -591,9 +632,9 @@ export function DocumentInspector({
               ) : (
                 <div className="mt-2 overflow-x-auto border-b border-[var(--border)]">
                   <table className="w-full text-left text-[12px]">
-                    <thead className="border-b border-[var(--border)] text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--ink-muted)]">
+                    <thead className="border-b border-[var(--border)] text-[12px] font-medium text-[var(--ink-muted)]">
                       <tr>
-                        <th className="py-2 pr-3">Ver</th>
+                        <th className="py-2 pr-3">Version</th>
                         <th className="px-2 py-2">Model</th>
                         <th className="px-2 py-2 text-right">Latency</th>
                         <th className="py-2 pl-2 text-right">Tokens</th>
@@ -618,15 +659,14 @@ export function DocumentInspector({
                   </table>
                 </div>
               )}
-              <p className="mt-2 text-[11px] text-[var(--ink-muted)]">
-                Original model output rows stay immutable; human overrides are stored separately in
-                the audit record.
+              <p className="mt-2 text-[12px] text-[var(--ink-muted)]">
+                Original extraction outputs stay immutable. Human overrides are recorded separately.
               </p>
             </section>
           </div>
         )}
 
-        {tab === "qa" && (
+        {activeTab === "qa" && (
           <div className="space-y-5">
             <div className="space-y-3">
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -638,18 +678,18 @@ export function DocumentInspector({
                       void handleAsk();
                     }
                   }}
-                  placeholder="Ask about amounts, dates, penalties, VAT (RU / KK / EN)..."
+                  placeholder="Ask about amounts, dates, penalties, VAT (RU / KK / EN)"
                   aria-label="Ask a question about this document"
-                  className="flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--brand)] focus:outline-none"
+                  className="flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-2.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
                 />
                 <button
                   type="button"
                   onClick={() => void handleAsk()}
                   disabled={qaBusy || doc.status !== "processed"}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--brand)] px-4 py-2.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <CornerDownLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  {qaBusy ? "Searching..." : "Ask Document"}
+                  <span>{qaBusy ? "Searching…" : "Ask document"}</span>
                 </button>
               </div>
 
@@ -660,7 +700,7 @@ export function DocumentInspector({
                     type="button"
                     disabled={qaBusy || doc.status !== "processed"}
                     onClick={() => void handleAsk(q)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1 text-[12px] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--brand)] hover:text-[var(--brand-ink)] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[12px] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {q}
                   </button>
@@ -669,7 +709,7 @@ export function DocumentInspector({
 
               {doc.status !== "processed" && (
                 <p className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] text-[var(--warn-ink)]">
-                  Hybrid RAG Q&amp;A is enabled only for documents with status “Processed”.
+                  Hybrid RAG Q&amp;A is available only after a document finishes with status Processed.
                 </p>
               )}
 
@@ -684,11 +724,10 @@ export function DocumentInspector({
             </div>
 
             {qaHistory.length === 0 ? (
-              <div className="border-t border-[var(--border)] pt-6 text-[13px] text-[var(--ink-muted)]">
+              <div className="border-t border-[var(--border)] pt-5 text-[13px] text-[var(--ink-muted)]">
                 <p className="max-w-[65ch]">
-                  Ask a question above or choose a preset prompt. Answers use hybrid pgvector +
-                  lexical retrieval with deterministic quote verification and refuse when the
-                  document has no supporting evidence.
+                  Answers run hybrid pgvector and lexical retrieval with deterministic quote
+                  verification, refusing when the document has no supporting text.
                 </p>
               </div>
             ) : (
@@ -699,7 +738,7 @@ export function DocumentInspector({
                       <h4 className="text-[13px] font-semibold text-[var(--ink)]">
                         {item.question}
                       </h4>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge value={item.answered ? "grounded" : "refused"} />
                         <StatusBadge value={item.retrieval_mode} />
                         <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -717,18 +756,18 @@ export function DocumentInspector({
                         {item.citations.map((cit, cIdx) => (
                           <li
                             key={cIdx}
-                            className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-[12px]"
+                            className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-[12px]"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--brand-ink)] tabular-nums">
+                            <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
                               <span>
                                 p.{cit.page_number}
-                                {cit.section_heading ? ` · ${cit.section_heading}` : ""}
+                                {cit.section_heading ? ` ${cit.section_heading}` : ""}
                               </span>
                               <span className="text-[var(--ink-muted)]">
                                 rrf {cit.rrf_score.toFixed(3)}
                               </span>
                             </div>
-                            <blockquote className="mt-1 text-[var(--ink-secondary)]">
+                            <blockquote className="mt-1 text-[var(--ink)]">
                               “{cit.quote}”
                             </blockquote>
                           </li>

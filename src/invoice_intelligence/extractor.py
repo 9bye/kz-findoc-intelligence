@@ -330,13 +330,14 @@ class LLMExtractor:
         schema: dict[str, Any],
         allow_pii_placeholders: bool = False,
         base_prompt: str = SYSTEM_PROMPT,
+        model_name: str | None = None,
     ) -> tuple[str, int, int]:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.effective_openai_api_key}"}
         system_prompt = base_prompt + (_PII_RULE if allow_pii_placeholders else "")
         schema_prompt = f"{system_prompt}\nJSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
         payload = {
-            "model": self.settings.openai_model,
+            "model": model_name or self.settings.openai_model,
             "temperature": 0,
             "response_format": {"type": "json_object"},
             "messages": [
@@ -369,62 +370,106 @@ class LLMExtractor:
                 "OPENAI_API_KEY or GEMINI_API_KEY is required when llm_provider='openai'"
             )
 
-        model = self.settings.ollama_model if provider == "local" else self.settings.openai_model
+        candidates = (
+            [self.settings.ollama_model]
+            if provider == "local"
+            else self.settings.openai_model_candidates
+        )
+        active_model = candidates[0]
         allow_pii = bool(redactions)
         attempts = 0
         started = time.perf_counter()
 
-        def _execute(client: httpx.Client) -> tuple[Any, int, int]:
-            nonlocal attempts
+        def _is_failover_error(exc: BaseException) -> bool:
+            if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)):
+                return True
+            if isinstance(exc, httpx.HTTPStatusError):
+                code = exc.response.status_code
+                return code == 404 or code == 429 or code >= 500
+            return False
 
-            @retry(
-                reraise=True,
-                stop=stop_after_attempt(self.max_attempts),
-                wait=wait_fixed(self.retry_wait_seconds),
-                retry=retry_if_exception(_is_retryable_error),
+        def _execute(client: httpx.Client) -> tuple[Any, int, int, str]:
+            nonlocal attempts, active_model
+            attempts_per_model = (
+                self.max_attempts
+                if len(candidates) == 1
+                else min(self.max_attempts, 2)
             )
-            def _single_attempt() -> tuple[Any, int, int]:
-                nonlocal attempts
-                attempts += 1
-                if provider == "local":
-                    raw_content, p_tokens, c_tokens = self._call_ollama(
-                        client,
-                        text,
-                        schema,
-                        allow_pii_placeholders=allow_pii,
-                        base_prompt=base_prompt,
-                        num_predict=num_predict,
-                    )
-                else:
-                    raw_content, p_tokens, c_tokens = self._call_openai(
-                        client,
-                        text,
-                        schema,
-                        allow_pii_placeholders=allow_pii,
-                        base_prompt=base_prompt,
-                    )
-                cleaned = _extract_json_payload(raw_content)
-                if redactions:
-                    cleaned = unmask_pii(cleaned, redactions)
-                # Ensure valid JSON syntax before Pydantic validation so malformed JSON retries.
-                json.loads(cleaned)
-                parsed_obj = model_cls.model_validate_json(cleaned)
-                return parsed_obj, p_tokens, c_tokens
+            last_exc: BaseException | None = None
+            for idx, candidate in enumerate(candidates):
+                active_model = candidate
 
-            return _single_attempt()
+                @retry(
+                    reraise=True,
+                    stop=stop_after_attempt(attempts_per_model),
+                    wait=wait_fixed(self.retry_wait_seconds),
+                    retry=retry_if_exception(_is_retryable_error),
+                )
+                def _single_attempt(model_id: str = candidate) -> tuple[Any, int, int]:
+                    nonlocal attempts
+                    attempts += 1
+                    if provider == "local":
+                        raw_content, p_tokens, c_tokens = self._call_ollama(
+                            client,
+                            text,
+                            schema,
+                            allow_pii_placeholders=allow_pii,
+                            base_prompt=base_prompt,
+                            num_predict=num_predict,
+                        )
+                    else:
+                        raw_content, p_tokens, c_tokens = self._call_openai(
+                            client,
+                            text,
+                            schema,
+                            allow_pii_placeholders=allow_pii,
+                            base_prompt=base_prompt,
+                            model_name=model_id,
+                        )
+                    cleaned = _extract_json_payload(raw_content)
+                    if redactions:
+                        cleaned = unmask_pii(cleaned, redactions)
+                    # Ensure valid JSON syntax before Pydantic validation so malformed JSON retries.
+                    json.loads(cleaned)
+                    parsed_obj = model_cls.model_validate_json(cleaned)
+                    return parsed_obj, p_tokens, c_tokens
+
+                try:
+                    parsed_obj, p_tokens, c_tokens = _single_attempt()
+                    return parsed_obj, p_tokens, c_tokens, candidate
+                except Exception as exc:
+                    last_exc = exc
+                    has_next = idx < len(candidates) - 1
+                    if provider == "openai" and has_next and _is_failover_error(exc):
+                        status_code = (
+                            exc.response.status_code
+                            if isinstance(exc, httpx.HTTPStatusError)
+                            else type(exc).__name__
+                        )
+                        logger.warning(
+                            "Cloud model %s failed (status=%s); trying fallback %s",
+                            candidate,
+                            status_code,
+                            candidates[idx + 1],
+                        )
+                        continue
+                    raise
+
+            assert last_exc is not None
+            raise last_exc
 
         if self._http_client is not None:
-            parsed_obj, prompt_tokens, completion_tokens = _execute(self._http_client)
+            parsed_obj, prompt_tokens, completion_tokens, active_model = _execute(self._http_client)
         else:
             with httpx.Client(timeout=self.settings.api_timeout) as client:
-                parsed_obj, prompt_tokens, completion_tokens = _execute(client)
+                parsed_obj, prompt_tokens, completion_tokens, active_model = _execute(client)
 
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
         est_cost = _estimate_cost(provider, prompt_tokens, completion_tokens)
         return (
             parsed_obj,
             provider,
-            model,
+            active_model,
             latency_ms,
             prompt_tokens,
             completion_tokens,

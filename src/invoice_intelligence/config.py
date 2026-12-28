@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     gemini_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
+    openai_fallback_models: str = ""
 
     api_timeout: int = Field(default=60, ge=5, le=300)
     default_vat_rate: Decimal = Decimal("0.12")
@@ -81,3 +82,16 @@ class Settings(BaseSettings):
     def effective_openai_api_key(self) -> str:
         """Return OPENAI_API_KEY when set, falling back to GEMINI_API_KEY."""
         return self.openai_api_key.strip() or self.gemini_api_key.strip()
+
+    @property
+    def openai_model_candidates(self) -> list[str]:
+        """Return primary OpenAI-compatible model followed by unique fallback models."""
+        candidates: list[str] = []
+        primary = self.openai_model.strip()
+        if primary:
+            candidates.append(primary)
+        for raw in self.openai_fallback_models.split(","):
+            model = raw.strip()
+            if model and model not in candidates:
+                candidates.append(model)
+        return candidates
