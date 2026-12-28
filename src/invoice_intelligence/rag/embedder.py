@@ -141,11 +141,13 @@ def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
     """Select local Ollama or OpenAI-compatible embedding provider from Settings."""
     if settings.llm_provider == "openai":
         dims = settings.openai_embed_dimensions
-        if dims is None and settings.openai_embed_model.startswith("text-embedding-3-"):
+        if dims is None and settings.openai_embed_model.startswith(
+            ("text-embedding-3-", "gemini-embedding-")
+        ):
             dims = settings.rag_embed_dim
         return OpenAIEmbeddingProvider(
             base_url=settings.openai_base_url,
-            api_key=settings.openai_api_key,
+            api_key=settings.effective_openai_api_key,
             model=settings.openai_embed_model,
             dimensions=dims,
             timeout=float(max(60, settings.api_timeout)),

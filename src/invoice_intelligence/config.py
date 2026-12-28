@@ -31,9 +31,10 @@ class Settings(BaseSettings):
     ollama_model: str = DEFAULT_OLLAMA_MODEL
     ollama_num_ctx: int = Field(default=DEFAULT_OLLAMA_NUM_CTX, ge=2048, le=32768)
 
-    # Cloud OpenAI-compatible API (OpenAI or OpenRouter via openai_base_url)
+    # Cloud OpenAI-compatible API (OpenAI, OpenRouter, or Gemini OpenAI-compat)
     openai_base_url: str = "https://api.openai.com/v1"
     openai_api_key: str = ""
+    gemini_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
     api_timeout: int = Field(default=60, ge=5, le=300)
@@ -73,3 +74,10 @@ class Settings(BaseSettings):
     rate_limit_uploads_per_hour: int = Field(default=10, ge=1, le=1000)
     rate_limit_qa_per_hour: int = Field(default=30, ge=1, le=5000)
     cors_origins: str = ""
+    auto_run_migrations: bool = False
+    enable_demo_seed_endpoint: bool = False
+
+    @property
+    def effective_openai_api_key(self) -> str:
+        """Return OPENAI_API_KEY when set, falling back to GEMINI_API_KEY."""
+        return self.openai_api_key.strip() or self.gemini_api_key.strip()

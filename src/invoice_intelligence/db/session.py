@@ -1,23 +1,79 @@
-"""Async SQLAlchemy engine and sessionmaker helpers."""
+"""Async SQLAlchemy engine, Neon SSL normalization, and safe migration helpers."""
 
+import logging
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import anyio
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from invoice_intelligence.db.models import Base
+
+logger = logging.getLogger("invoice_intelligence.db")
+
+LATEST_ALEMBIC_REVISION = "0005_document_chunks_pgvector"
+_MIGRATION_ADVISORY_LOCK_ID = 83910421
+
+
+def normalize_async_database_url(database_url: str) -> tuple[str, dict[str, object]]:
+    """Normalize PostgreSQL URLs (including Neon/Supabase) for ``asyncpg``.
+
+    Rewrites ``postgres://`` and ``postgresql://`` to ``postgresql+asyncpg://`` and
+    translates libpq-only query parameters (``sslmode``, ``channel_binding``) into
+    ``asyncpg`` ``connect_args``.
+    """
+    raw = (database_url or "").strip()
+    if raw.startswith("sqlite"):
+        return raw, {}
+
+    if raw.startswith("postgres://"):
+        raw = "postgresql+asyncpg://" + raw[len("postgres://") :]
+    elif raw.startswith("postgresql://"):
+        raw = "postgresql+asyncpg://" + raw[len("postgresql://") :]
+
+    parts = urlsplit(raw)
+    query_pairs = parse_qsl(parts.query, keep_blank_values=True)
+    filtered_pairs: list[tuple[str, str]] = []
+    connect_args: dict[str, object] = {}
+
+    for key, value in query_pairs:
+        low_key = key.casefold()
+        low_val = value.casefold()
+        if low_key == "sslmode":
+            if low_val in ("require", "verify-ca", "verify-full"):
+                connect_args["ssl"] = True
+            continue
+        if low_key == "channel_binding":
+            continue
+        if low_key == "ssl" and low_val in ("true", "1", "require"):
+            connect_args["ssl"] = True
+            continue
+        filtered_pairs.append((key, value))
+
+    clean_url = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(filtered_pairs), parts.fragment)
+    )
+    return clean_url, connect_args
 
 
 def create_engine_and_sessionmaker(
     database_url: str,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
     """Create an async SQLAlchemy engine and session factory for the given URL."""
+    clean_url, connect_args = normalize_async_database_url(database_url)
     kwargs: dict[str, object] = {}
-    if not database_url.startswith("sqlite"):
+    if not clean_url.startswith("sqlite"):
         kwargs["pool_pre_ping"] = True
-    engine = create_async_engine(database_url, **kwargs)
+    if connect_args:
+        kwargs["connect_args"] = connect_args
+    engine = create_async_engine(clean_url, **kwargs)
     session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     return engine, session_factory
 
@@ -26,3 +82,65 @@ async def init_db(engine: AsyncEngine) -> None:
     """Create all ORM tables (convenience helper for tests; production uses Alembic)."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+
+def _run_alembic_upgrade_sync(database_url: str) -> None:
+    from alembic.config import Config
+
+    from alembic import command
+
+    repo_root = Path(__file__).resolve().parents[3]
+    alembic_ini = repo_root / "alembic.ini"
+    cfg = Config(str(alembic_ini))
+    cfg.set_main_option("script_location", str(repo_root / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", database_url)
+    command.upgrade(cfg, "head")
+
+
+async def _current_alembic_revision(conn) -> str | None:
+    try:
+        res = await conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+        row = res.first()
+        return str(row[0]) if row and row[0] else None
+    except Exception:
+        return None
+
+
+async def ensure_migrations_up_to_date(database_url: str) -> None:
+    """Idempotently run Alembic ``upgrade head`` when behind the latest revision.
+
+    Uses a PostgreSQL advisory lock to prevent concurrent serverless cold starts
+    from racing on DDL migrations.
+    """
+    clean_url, connect_args = normalize_async_database_url(database_url)
+    if clean_url.startswith("sqlite"):
+        await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, database_url)
+        return
+
+    engine = create_async_engine(clean_url, poolclass=NullPool, connect_args=connect_args)
+    try:
+        async with engine.connect() as conn:
+            current = await _current_alembic_revision(conn)
+            if current == LATEST_ALEMBIC_REVISION:
+                return
+            await conn.execute(
+                text("SELECT pg_advisory_lock(:lock_id)"),
+                {"lock_id": _MIGRATION_ADVISORY_LOCK_ID},
+            )
+            try:
+                current_after_lock = await _current_alembic_revision(conn)
+                if current_after_lock == LATEST_ALEMBIC_REVISION:
+                    return
+                logger.info(
+                    "Running Alembic upgrade head (current=%s target=%s)",
+                    current_after_lock,
+                    LATEST_ALEMBIC_REVISION,
+                )
+                await anyio.to_thread.run_sync(_run_alembic_upgrade_sync, database_url)
+            finally:
+                await conn.execute(
+                    text("SELECT pg_advisory_unlock(:lock_id)"),
+                    {"lock_id": _MIGRATION_ADVISORY_LOCK_ID},
+                )
+    finally:
+        await engine.dispose()

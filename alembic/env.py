@@ -5,11 +5,12 @@ from logging.config import fileConfig
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 from invoice_intelligence.config import Settings
 from invoice_intelligence.db.models import Base
+from invoice_intelligence.db.session import normalize_async_database_url
 
 config = context.config
 
@@ -46,12 +47,11 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Run migrations using an async SQLAlchemy engine."""
-    section = dict(config.get_section(config.config_ini_section, {}))
-    section["sqlalchemy.url"] = _resolve_database_url()
-    connectable = async_engine_from_config(
-        section,
-        prefix="sqlalchemy.",
+    clean_url, connect_args = normalize_async_database_url(_resolve_database_url())
+    connectable = create_async_engine(
+        clean_url,
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)

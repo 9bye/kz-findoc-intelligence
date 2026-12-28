@@ -12,7 +12,11 @@ from reportlab.pdfgen import canvas
 from invoice_intelligence.api.app import create_app
 from invoice_intelligence.api.rate_limit import SlidingWindowRateLimiter
 from invoice_intelligence.config import Settings
+from invoice_intelligence.db.session import normalize_async_database_url
+from invoice_intelligence.extractor import LLMExtractor
+from invoice_intelligence.pipeline import InvoicePipeline
 from invoice_intelligence.rag.embedder import OpenAIEmbeddingProvider, build_embedding_provider
+from invoice_intelligence.rag.qa import ContractQAEngine
 
 
 def _make_pdf_bytes(num_pages: int = 1, text: str = "Invoice test 100 KZT") -> bytes:
@@ -205,3 +209,193 @@ def test_phase8_production_deployment_artifacts_sanity() -> None:
     assert "OPENAI_EMBED_MODEL=text-embedding-3-small" in env_prod
     assert "RATE_LIMIT_ENABLED=true" in env_prod
     assert "CORS_ORIGINS=" in env_prod
+
+    vercel_cfg = json.loads((repo_root / "vercel.json").read_text(encoding="utf-8"))
+    assert vercel_cfg["fluid"] is True
+    assert vercel_cfg["services"]["frontend"]["root"] == "web"
+    assert vercel_cfg["services"]["backend"]["entrypoint"] == "api/index.py"
+    api_index = (repo_root / "api" / "index.py").read_text(encoding="utf-8")
+    assert "create_app()" in api_index
+
+
+def test_normalize_async_database_url_handles_neon_and_sqlite() -> None:
+    neon_url, neon_args = normalize_async_database_url(
+        "postgres://user:pass@ep-cool.neon.tech/neondb?sslmode=require&channel_binding=require"
+    )
+    assert neon_url == "postgresql+asyncpg://user:pass@ep-cool.neon.tech/neondb"
+    assert neon_args == {"ssl": True}
+
+    pg_url, pg_args = normalize_async_database_url(
+        "postgresql://user:pass@db:5432/app?application_name=findoc&sslmode=verify-full"
+    )
+    assert pg_url == "postgresql+asyncpg://user:pass@db:5432/app?application_name=findoc"
+    assert pg_args == {"ssl": True}
+
+    already_async, async_args = normalize_async_database_url(
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/test"
+    )
+    assert already_async == "postgresql+asyncpg://postgres:postgres@localhost:5432/test"
+    assert async_args == {}
+
+    sqlite_url, sqlite_args = normalize_async_database_url("sqlite+aiosqlite:///tmp/demo.db")
+    assert sqlite_url == "sqlite+aiosqlite:///tmp/demo.db"
+    assert sqlite_args == {}
+
+
+def test_gemini_api_key_fallback_embedding_dims_and_qa_fence_strip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict[str, object]] = []
+
+    def fake_post(
+        url: str,
+        *,
+        headers: dict[str, str],
+        json: dict[str, object],
+        timeout: float,
+    ) -> httpx.Response:
+        captured.append({"url": url, "headers": headers, "json": json})
+        if url.endswith("/embeddings"):
+            return httpx.Response(
+                status_code=200,
+                request=httpx.Request("POST", url),
+                json={"data": [{"index": 0, "embedding": [0.25, 0.75]}]},
+            )
+        fenced = (
+            "```json\n"
+            '{"answered": false, "answer": "Not found.", "citations": []}\n'
+            "```"
+        )
+        return httpx.Response(
+            status_code=200,
+            request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": fenced}}]},
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    settings = Settings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_api_key="",
+        gemini_api_key="gem-secret-key",
+        openai_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        openai_model="gemini-helium",
+        openai_embed_model="gemini-embedding-001",
+    )
+    assert settings.effective_openai_api_key == "gem-secret-key"
+
+    embedder = build_embedding_provider(settings)
+    assert embedder.embed_texts(["test"]) == [[0.25, 0.75]]
+    assert captured[-1]["headers"] == {"Authorization": "Bearer gem-secret-key"}
+    assert captured[-1]["json"]["dimensions"] == 1024  # type: ignore[index]
+
+    qa = ContractQAEngine(settings)
+    raw = qa._call_openai("sys", "usr")
+    assert raw.answered is False
+    assert raw.answer == "Not found."
+
+
+@pytest.mark.asyncio
+async def test_demo_seed_endpoint_disabled_and_idempotent(tmp_path: Path) -> None:
+    db_off = tmp_path / "seed_off.db"
+    app_off = create_app(
+        settings=Settings(
+            _env_file=None,
+            app_env="testing",
+            database_url=f"sqlite+aiosqlite:///{db_off.as_posix()}",
+            enable_demo_seed_endpoint=False,
+            rag_enabled=False,
+        ),
+        auto_create_tables=True,
+    )
+    async with app_off.router.lifespan_context(app_off):
+        transport = httpx.ASGITransport(app=app_off)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            res_off = await client.post("/demo/seed")
+            assert res_off.status_code == 404
+
+    db_on = tmp_path / "seed_on.db"
+    settings_on = Settings(
+        _env_file=None,
+        app_env="testing",
+        llm_provider="local",
+        database_url=f"sqlite+aiosqlite:///{db_on.as_posix()}",
+        enable_demo_seed_endpoint=True,
+        rag_enabled=False,
+    )
+
+    def _mock_ollama(request: httpx.Request) -> httpx.Response:
+        # Minimal valid invoice JSON for the 2 non-quarantined demo docs.
+        payload = {
+            "invoice_number": "DEMO-001",
+            "invoice_date": "2026-02-10",
+            "delivery_date": "2026-02-09",
+            "due_date": "2026-02-20",
+            "currency": "KZT",
+            "supplier": {
+                "name": "TOO Demo Supplier",
+                "bin_iin": "020950823971",
+                "iban": None,
+                "address": "Almaty",
+            },
+            "buyer": {
+                "name": "TOO Demo Buyer",
+                "bin_iin": "190660252032",
+                "iban": None,
+                "address": "Astana",
+            },
+            "line_items": [
+                {
+                    "description": "Service",
+                    "quantity": "1",
+                    "unit_price": "100.00",
+                    "line_total": "100.00",
+                }
+            ],
+            "subtotal": "100.00",
+            "vat_mode": "standard_12",
+            "vat_amount": "12.00",
+            "total_amount": "112.00",
+        }
+        return httpx.Response(
+            status_code=200,
+            request=request,
+            json={
+                "message": {"content": json.dumps(payload)},
+                "prompt_eval_count": 100,
+                "eval_count": 50,
+            },
+        )
+
+    mock_http = httpx.Client(transport=httpx.MockTransport(_mock_ollama))
+    extractor = LLMExtractor(
+        settings=settings_on,
+        http_client=mock_http,
+        max_attempts=1,
+        retry_wait_seconds=0,
+    )
+    app_on = create_app(
+        settings=settings_on,
+        pipeline=InvoicePipeline(settings=settings_on, extractor=extractor),
+        auto_create_tables=True,
+    )
+    try:
+        async with app_on.router.lifespan_context(app_on):
+            transport = httpx.ASGITransport(app=app_on)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                first = await client.post("/demo/seed")
+                assert first.status_code == 200
+                body1 = first.json()
+                assert body1["total"] == 3
+                assert all(item["idempotent_replay"] is False for item in body1["seeded"])
+                statuses = {item["scenario"]: item["status"] for item in body1["seeded"]}
+                assert statuses["prompt_injection"] == "quarantined"
+                assert statuses["valid"] == "processed"
+
+                second = await client.post("/demo/seed")
+                assert second.status_code == 200
+                body2 = second.json()
+                assert all(item["idempotent_replay"] is True for item in body2["seeded"])
+    finally:
+        mock_http.close()
