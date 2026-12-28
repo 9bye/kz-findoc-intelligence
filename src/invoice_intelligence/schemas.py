@@ -1,10 +1,11 @@
 """Pydantic v2 domain contracts for Kazakhstan invoices and contracts."""
 
+import re
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Currency = Literal["KZT", "USD", "EUR", "RUB", "GBP", "INR", "CNY"]
 VatMode = Literal[
@@ -89,7 +90,65 @@ class ContractActExtraction(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=0)
     vat_mode: VatMode | Literal["unknown"] = "unknown"
     vat_amount: Decimal | None = Field(default=None, ge=0)
-    supplier: ExtractedParty
-    buyer: ExtractedParty
+    supplier: ExtractedParty = Field(default_factory=ExtractedParty)
+    buyer: ExtractedParty = Field(default_factory=ExtractedParty)
     effective_date: date | None = None
     expiration_date: date | None = None
+
+    @field_validator("document_number", mode="before")
+    @classmethod
+    def _normalize_blank_number(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if (
+                not stripped
+                or re.fullmatch(r"[\s_\-—–.№#]+", stripped)
+                or stripped.lower() in {"null", "none", "n/a", "нет", "жоқ"}
+            ):
+                return None
+            return stripped
+        return v
+
+    @field_validator("document_date", "effective_date", "expiration_date", mode="before")
+    @classmethod
+    def _normalize_nullable_date(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if not stripped or "_" in stripped or stripped.lower() in {"null", "none", "n/a"}:
+                return None
+            try:
+                return date.fromisoformat(stripped)
+            except ValueError:
+                return None
+        return v
+
+    @field_validator("total_amount", "unit_price", "vat_amount", mode="before")
+    @classmethod
+    def _normalize_nullable_decimal(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if (
+                not stripped
+                or re.fullmatch(r"[\s_\-—–]+", stripped)
+                or stripped.lower() in {"null", "none", "n/a"}
+            ):
+                return None
+            return stripped
+        return v
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _normalize_nullable_currency(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if not stripped or stripped.lower() in {"null", "none", "n/a", "-"}:
+                return None
+            return stripped
+        return v
+
+    @field_validator("supplier", "buyer", mode="before")
+    @classmethod
+    def _normalize_nullable_party(cls, v: Any) -> Any:
+        if v is None:
+            return ExtractedParty()
+        return v

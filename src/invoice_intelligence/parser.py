@@ -1,12 +1,56 @@
 """PDF text extraction using pypdf with SHA-256 hashing, scan detection & optional OCR."""
 
 import hashlib
+import re
 from io import BytesIO
 from pathlib import Path
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
+
+_LAT_CHAR_RE = re.compile(r"[A-Za-z]")
+_CYR_CHAR_RE = re.compile(r"[А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]")
+_ALPHA_DIGIT_MIX_RE = re.compile(
+    r"[A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]\d+[A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]"
+)
+_STRUCTURED_CODE_PREFIX_RE = re.compile(
+    r"^(?:KZ\d|ESF-|INV|№|N|20\d\d|1C|B2B|A4|P1|Р1)",
+    re.IGNORECASE,
+)
+_WEIRD_MID_PUNCT_RE = re.compile(
+    r"[A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ][{}$|~^<>\\][A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]"
+)
+_STRIP_PUNCT_CHARS = ".,;:!?()[]{}«»\"'—–-№#/*"
+
+
+def is_garbled_ocr_text(text: str) -> bool:
+    """Detect severely corrupted embedded OCR text layers using universal token checks.
+
+    Checks for digits glued inside alphabetic words, mixed Latin+Cyrillic letters within a
+    single token, and OCR symbol artifacts inside words.
+    """
+    tokens = [tok for tok in text.split() if len(tok) >= 3]
+    if len(tokens) < 15:
+        return False
+
+    alpha_digit_mix = 0
+    symbol_corrupted = 0
+    for tok in tokens:
+        core = tok.strip(_STRIP_PUNCT_CHARS)
+        if len(core) < 3:
+            continue
+        if _ALPHA_DIGIT_MIX_RE.search(core) and not _STRUCTURED_CODE_PREFIX_RE.match(core):
+            alpha_digit_mix += 1
+        has_lat = bool(_LAT_CHAR_RE.search(core))
+        has_cyr = bool(_CYR_CHAR_RE.search(core))
+        if (has_lat and has_cyr) or _WEIRD_MID_PUNCT_RE.search(core):
+            symbol_corrupted += 1
+
+    total = len(tokens)
+    return (alpha_digit_mix / total >= 0.055) or (
+        (alpha_digit_mix + symbol_corrupted) / total >= 0.08
+    )
 
 
 class OcrBlock(BaseModel):
@@ -45,6 +89,7 @@ class ParsedPage(BaseModel):
     text: str
     char_count: int
     is_scanned_likely: bool
+    has_garbled_text: bool = False
     width: int | None = None
     height: int | None = None
     rotation_applied: Literal[0, 90, 180, 270] = 0
@@ -63,6 +108,7 @@ class ParsedDocument(BaseModel):
     is_scanned_likely: bool
     pages: list[ParsedPage] = Field(default_factory=list)
     scanned_page_numbers: list[int] = Field(default_factory=list)
+    garbled_page_numbers: list[int] = Field(default_factory=list)
     has_mixed_pages: bool = False
     ocr_applied: bool = False
     ocr_pages: list[int] = Field(default_factory=list)
@@ -78,8 +124,9 @@ def apply_ocr_to_parsed(
     ocr_engine: _BasicOcrEngine,
     min_chars_per_page: int = 30,
 ) -> ParsedDocument:
-    """Run OCR strictly on pages lacking a text layer and rebuild aggregate metadata."""
-    if not parsed.scanned_page_numbers:
+    """Run OCR strictly on pages lacking a clean text layer and rebuild aggregate metadata."""
+    target_pages = sorted(set(parsed.scanned_page_numbers) | set(parsed.garbled_page_numbers))
+    if not target_pages:
         return parsed
 
     structured_fn = getattr(ocr_engine, "ocr_pdf_pages_structured", None)
@@ -87,10 +134,10 @@ def apply_ocr_to_parsed(
     ocr_texts: dict[int, str] = {}
 
     if callable(structured_fn):
-        ocr_structured = structured_fn(raw_bytes, parsed.scanned_page_numbers)
+        ocr_structured = structured_fn(raw_bytes, target_pages)
         ocr_texts = {pno: out.text for pno, out in ocr_structured.items()}
     else:
-        ocr_texts = ocr_engine.ocr_pdf_pages(raw_bytes, parsed.scanned_page_numbers)
+        ocr_texts = ocr_engine.ocr_pdf_pages(raw_bytes, target_pages)
 
     if not ocr_texts:
         return parsed
@@ -112,6 +159,7 @@ def apply_ocr_to_parsed(
                     text=new_text,
                     char_count=new_chars,
                     is_scanned_likely=new_chars < min_chars_per_page,
+                    has_garbled_text=False,
                     width=out.width,
                     height=out.height,
                     rotation_applied=out.rotation_applied,
@@ -129,6 +177,7 @@ def apply_ocr_to_parsed(
                     text=new_text,
                     char_count=new_chars,
                     is_scanned_likely=new_chars < min_chars_per_page,
+                    has_garbled_text=False,
                 )
             )
         else:
@@ -136,6 +185,7 @@ def apply_ocr_to_parsed(
 
     page_count = len(updated_pages)
     scanned_page_numbers = [p.page_number for p in updated_pages if p.is_scanned_likely]
+    garbled_page_numbers = [p.page_number for p in updated_pages if p.has_garbled_text]
     combined = "\n\n".join(p.text for p in updated_pages if p.text)
     is_scanned_likely = (
         page_count == 0
@@ -153,6 +203,7 @@ def apply_ocr_to_parsed(
             "pages": updated_pages,
             "text": combined,
             "scanned_page_numbers": scanned_page_numbers,
+            "garbled_page_numbers": garbled_page_numbers,
             "is_scanned_likely": is_scanned_likely,
             "has_mixed_pages": has_mixed_pages,
             "ocr_applied": True,
@@ -171,7 +222,7 @@ def parse_pdf(
     min_chars_per_page: int = 30,
     ocr_engine: _BasicOcrEngine | None = None,
 ) -> ParsedDocument:
-    """Extract text layer page-by-page from a PDF, applying OCR only to scanned pages."""
+    """Extract text layer page-by-page from a PDF, applying OCR to scanned or garbled pages."""
     if isinstance(source, Path):
         raw_bytes = source.read_bytes()
         resolved_name = filename or source.name
@@ -186,17 +237,21 @@ def parse_pdf(
     for idx, page in enumerate(reader.pages, start=1):
         page_text = (page.extract_text() or "").strip()
         char_count = len(page_text)
+        is_scanned = char_count < min_chars_per_page
+        has_garbled = (not is_scanned) and is_garbled_ocr_text(page_text)
         pages.append(
             ParsedPage(
                 page_number=idx,
                 text=page_text,
                 char_count=char_count,
-                is_scanned_likely=char_count < min_chars_per_page,
+                is_scanned_likely=is_scanned,
+                has_garbled_text=has_garbled,
             )
         )
 
     page_count = len(pages)
     scanned_page_numbers = [p.page_number for p in pages if p.is_scanned_likely]
+    garbled_page_numbers = [p.page_number for p in pages if p.has_garbled_text]
     combined = "\n\n".join(p.text for p in pages if p.text)
     is_scanned_likely = (
         page_count == 0
@@ -213,9 +268,10 @@ def parse_pdf(
         is_scanned_likely=is_scanned_likely,
         pages=pages,
         scanned_page_numbers=scanned_page_numbers,
+        garbled_page_numbers=garbled_page_numbers,
         has_mixed_pages=has_mixed_pages,
     )
-    if ocr_engine is not None and parsed.scanned_page_numbers:
+    if ocr_engine is not None and (parsed.scanned_page_numbers or parsed.garbled_page_numbers):
         return apply_ocr_to_parsed(
             parsed, raw_bytes, ocr_engine, min_chars_per_page=min_chars_per_page
         )
