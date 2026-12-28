@@ -5,7 +5,7 @@ import re
 from pydantic import BaseModel
 
 from invoice_intelligence.parser import ParsedDocument
-from invoice_intelligence.pii import mask_pii
+from invoice_intelligence.pii import PIIMasker
 
 _CLAUSE_SPLIT_RE = re.compile(r"\n+(?=\s*(?:\d+\.\d+\.?|\d+\)\s+))")
 _HEADING_RE = re.compile(
@@ -118,13 +118,14 @@ def chunk_parsed_document(
     chunks: list[DocumentChunk] = []
     current_heading: str | None = None
     next_index = 0
+    masker = PIIMasker() if mask_pii_enabled else None
 
     for page in parsed.pages:
         raw_text = (page.text or "").strip()
         if len("".join(raw_text.split())) < 20:
             continue
 
-        page_text = mask_pii(raw_text).masked_text if mask_pii_enabled else raw_text
+        page_text = masker.mask(raw_text).masked_text if masker is not None else raw_text
         paragraphs = _split_paragraphs(page_text)
         if not paragraphs:
             continue

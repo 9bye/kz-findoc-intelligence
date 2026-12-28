@@ -74,6 +74,10 @@ _OPEN_QTY_RE = re.compile(
 )
 _QTY_ONE_RE = re.compile(r"(?:количество|кол-во|саны|qty)[^\n]{0,20}\b1(?:\.00)?\b", re.I)
 
+_NET_BEFORE_VAT_RE = re.compile(
+    r"(?:стоимость|цена|сумма|подытог|итого|всего)\s+без\s+ндс",
+    re.I,
+)
 _VAT_EXEMPT_RE = re.compile(
     r"без\s+ндс|ндс\s+не\s+облагает|не\s+является\s+плательщиком\s+ндс|"
     r"ққс[\s-]?сыз|ққс\s+салынбайды|without\s+vat|vat\s+exempt",
@@ -85,7 +89,17 @@ _VAT_ZERO_RE = re.compile(
     re.I,
 )
 _VAT_ANY_RE = re.compile(r"\bндс\b|\bққс\b|\bvat\b|\bbtw\b|\btva\b|\bgst\b", re.I)
-_VAT_POS_RATE_RE = re.compile(r"(?:ндс|ққс|vat)[^\n]{0,20}\b(?:5|10|12|16|20|21)\s*%", re.I)
+_VAT_POS_RATE_RE = re.compile(
+    r"(?:(?:ндс|ққс|vat)[^\n]{0,20}\b(?:5|10|12|16|20|21)\s*%"
+    r"|\b(?:5|10|12|16|20|21)\s*%\s*(?:ндс|ққс|vat)\b)",
+    re.I,
+)
+
+
+def _has_true_vat_exempt(text: str) -> bool:
+    """Detect VAT-exempt clauses while ignoring net-amount labels like 'стоимость без НДС'."""
+    cleaned = _NET_BEFORE_VAT_RE.sub(" ", text)
+    return bool(_VAT_EXEMPT_RE.search(cleaned))
 
 _IBAN_RE = re.compile(r"^KZ\d{2}[A-Z0-9]{16}$")
 _BIC_RE = re.compile(r"^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$")
@@ -312,7 +326,7 @@ def reconcile_contract_vat(
     text = parsed.text
     updates: dict[str, object] = {}
 
-    has_exempt = bool(_VAT_EXEMPT_RE.search(text))
+    has_exempt = _has_true_vat_exempt(text)
     has_zero = bool(_VAT_ZERO_RE.search(text))
     has_pos_rate = bool(_VAT_POS_RATE_RE.search(text))
     has_any_vat = bool(_VAT_ANY_RE.search(text))

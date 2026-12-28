@@ -18,6 +18,15 @@ class HealthResponse(BaseModel):
     app_env: str
 
 
+class ReadinessResponse(BaseModel):
+    """Service readiness including database connectivity and Alembic head check."""
+
+    status: str
+    database: str
+    alembic_revision: str | None = None
+    expected_revision: str | None = None
+
+
 class DocumentUploadResponse(BaseModel):
     """Response returned when uploading a PDF document."""
 
@@ -149,13 +158,13 @@ class DocumentReviewOverrides(BaseModel):
     invoice_number: str | None = Field(default=None, max_length=128)
     invoice_date: date | None = None
     currency: str | None = Field(default=None, max_length=8)
-    total_amount: Decimal | None = None
+    total_amount: Decimal | None = Field(default=None, ge=0)
     supplier_name: str | None = Field(default=None, max_length=512)
     supplier_bin_iin: str | None = Field(default=None, max_length=64)
     buyer_name: str | None = Field(default=None, max_length=512)
     buyer_bin_iin: str | None = Field(default=None, max_length=64)
     vat_mode: str | None = Field(default=None, max_length=32)
-    vat_amount: Decimal | None = None
+    vat_amount: Decimal | None = Field(default=None, ge=0)
 
 
 class DocumentReviewRequest(BaseModel):

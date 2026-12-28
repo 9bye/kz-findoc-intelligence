@@ -383,4 +383,144 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       screen.getByRole("heading", { name: "Kazakhstan invoice & contract audit" }),
     ).toBeInTheDocument();
   });
+
+  it("ignores stale Q&A response when switching documents while request is in flight", async () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "first.pdf", is_valid: true });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "second.pdf", is_valid: true });
+    let resolveQa!: (res: Response) => void;
+    const qaPromise = new Promise<Response>((resolve) => {
+      resolveQa = resolve;
+    });
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/health") {
+        return Response.json({
+          status: "ok",
+          provider: "openai",
+          model: "gemini-3.5-flash-lite",
+          app_env: "production",
+        });
+      }
+      if (url === "/api/metrics/summary") {
+        return Response.json({
+          total_documents: 2,
+          by_status: { processed: 2 },
+          by_document_type: { invoice: 2 },
+          by_review_status: {},
+          by_human_decision: {},
+          auto_accept_rate: 1,
+          validation_pass_rate: 1,
+          avg_llm_latency_ms: 1500,
+          avg_ocr_latency_ms: null,
+          total_estimated_cost_usd: 0,
+        });
+      }
+      if (url.startsWith("/api/documents?")) {
+        return Response.json({ total: 2, items: [doc1, doc2] });
+      }
+      if (url === "/api/documents/doc-1") {
+        return Response.json(makeDetail({ document_id: "doc-1", filename: "first.pdf" }));
+      }
+      if (url === "/api/documents/doc-2") {
+        return Response.json(makeDetail({ document_id: "doc-2", filename: "second.pdf" }));
+      }
+      if (url === "/api/documents/doc-1/qa") {
+        return qaPromise;
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<WorkbenchClient />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "first.pdf" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Вопросы|Q&A/i }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Задать вопрос по документу" }), {
+      target: { value: "Какая итоговая сумма?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Спросить/i }));
+
+    // Switch to doc-2 before doc-1 Q&A resolves
+    fireEvent.click(screen.getByRole("button", { name: /second\.pdf/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "second.pdf" })).toBeInTheDocument();
+    });
+
+    resolveQa(
+      Response.json({
+        document_id: "doc-1",
+        question: "Какая итоговая сумма?",
+        answered: true,
+        answer: "СЕКРЕТНЫЙ_ОТВЕТ_ДОКУМЕНТА_1",
+        citations: [],
+        retrieval_mode: "hybrid_pgvector",
+        model: "gemini-3.5-flash-lite",
+        latency_ms: 120,
+        grounding_verified: true,
+      }),
+    );
+
+    await Promise.resolve();
+    expect(screen.queryByText("СЕКРЕТНЫЙ_ОТВЕТ_ДОКУМЕНТА_1")).not.toBeInTheDocument();
+  });
+
+  it("displays human_overrides total_amount and translates unknown vat_mode", () => {
+    render(
+      <DocumentInspector
+        doc={makeDetail({
+          human_review_decision: "edited",
+          human_overrides: { total_amount: "999999.00" },
+          extracted: {
+            invoice_number: "ЭСФ-2026-0099",
+            invoice_date: "2026-11-16",
+            currency: "KZT",
+            subtotal: "100000.00",
+            vat_mode: "unknown",
+            vat_amount: "0.00",
+            total_amount: "116000.00",
+          },
+        })}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+        locale="ru"
+      />,
+    );
+
+    expect(screen.getByText(/999\s999\.00\sKZT/)).toBeInTheDocument();
+    expect(screen.getAllByText("Не указан").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("counts needs_review documents in actionableCount and shows review badge in sidebar", async () => {
+    const docReview = makeSummary({
+      document_id: "doc-1",
+      filename: "review_me.pdf",
+      status: "processed",
+      is_valid: true,
+      review_status: "needs_review",
+      human_review_decision: null,
+    });
+    const docOk = makeSummary({
+      document_id: "doc-2",
+      filename: "ok_doc.pdf",
+      status: "processed",
+      is_valid: true,
+      review_status: "auto_accepted",
+      human_review_decision: null,
+    });
+    mockWorkbenchApi(fetchMock, docReview, docOk);
+
+    render(<WorkbenchClient />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /review_me\.pdf/i })).toBeInTheDocument();
+      expect(screen.getByText("1 требуют внимания")).toBeInTheDocument();
+      expect(screen.getAllByText("Нужна проверка").length).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

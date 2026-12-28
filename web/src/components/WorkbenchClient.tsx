@@ -32,6 +32,20 @@ const LOCALE_OPTIONS: Array<{ id: Locale; short: string; label: string }> = [
 
 type SortMode = "action" | "newest";
 
+function needsAttention(d: DocumentSummary): boolean {
+  if (["failed", "quarantined", "processing", "pending", "scanned_needs_ocr"].includes(d.status)) {
+    return true;
+  }
+  return (
+    d.status === "processed" &&
+    !d.human_review_decision &&
+    (d.is_valid === false ||
+      d.review_status === "needs_review" ||
+      d.review_status === "ambiguous" ||
+      d.review_status === "rejected")
+  );
+}
+
 const STATUS_PRIORITY: Record<string, number> = {
   failed: 0,
   quarantined: 1,
@@ -300,14 +314,15 @@ export function WorkbenchClient() {
 
     if (sortMode === "action") {
       filtered.sort((a, b) => {
-        const pa =
-          a.status === "processed" && a.is_valid === false && !a.human_review_decision
-            ? 4.5
-            : (STATUS_PRIORITY[a.status] ?? 9);
-        const pb =
-          b.status === "processed" && b.is_valid === false && !b.human_review_decision
-            ? 4.5
-            : (STATUS_PRIORITY[b.status] ?? 9);
+        const rank = (d: DocumentSummary) => {
+          if (d.status === "processed" && !d.human_review_decision) {
+            if (d.is_valid === false || d.review_status === "rejected") return 4.2;
+            if (d.review_status === "needs_review" || d.review_status === "ambiguous") return 4.6;
+          }
+          return STATUS_PRIORITY[d.status] ?? 9;
+        };
+        const pa = rank(a);
+        const pb = rank(b);
         if (pa !== pb) return pa - pb;
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
@@ -375,15 +390,7 @@ export function WorkbenchClient() {
     void handleUpload(file);
   }
 
-  const actionableCount = useMemo(
-    () =>
-      docs.filter(
-        (d) =>
-          ["failed", "quarantined", "processing", "scanned_needs_ocr"].includes(d.status) ||
-          (d.status === "processed" && d.is_valid === false && !d.human_review_decision),
-      ).length,
-    [docs],
-  );
+  const actionableCount = useMemo(() => docs.filter(needsAttention).length, [docs]);
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
@@ -701,6 +708,15 @@ export function WorkbenchClient() {
                     item.status === "processed" &&
                     item.is_valid === false &&
                     !item.human_review_decision;
+                  const reviewBadgeStatus =
+                    item.status === "processed" &&
+                    !item.human_review_decision &&
+                    !hasUnreviewedDiscrepancy &&
+                    (item.review_status === "needs_review" ||
+                      item.review_status === "ambiguous" ||
+                      item.review_status === "rejected")
+                      ? item.review_status
+                      : null;
                   const docTypeDisplay = item.document_type
                     ? (t.badges.labels[item.document_type] ?? item.document_type)
                     : null;
@@ -734,11 +750,17 @@ export function WorkbenchClient() {
                             </span>
                           ) : null}
                         </div>
-                        {(needsBadge || hasUnreviewedDiscrepancy || item.human_review_decision) && (
+                        {(needsBadge ||
+                          hasUnreviewedDiscrepancy ||
+                          reviewBadgeStatus ||
+                          item.human_review_decision) && (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             {needsBadge ? <StatusBadge value={item.status} locale={locale} /> : null}
                             {hasUnreviewedDiscrepancy ? (
                               <StatusBadge value="discrepancy" locale={locale} />
+                            ) : null}
+                            {reviewBadgeStatus ? (
+                              <StatusBadge value={reviewBadgeStatus} locale={locale} />
                             ) : null}
                             {item.human_review_decision ? (
                               <StatusBadge
@@ -762,6 +784,7 @@ export function WorkbenchClient() {
         <section className="min-w-0 bg-[var(--bg)]" aria-label={t.emptyState.dossierAria}>
           {selectedDoc ? (
             <DocumentInspector
+              key={selectedDoc.document_id}
               doc={selectedDoc}
               activeTab={activeTab}
               onTabChange={handleTabChange}
