@@ -2,41 +2,42 @@
 
 Financial document processing pipeline targeting **Kazakhstan FinTech** compliance (BIN/IIN mod-11 check digits, KZ IBAN ISO 13616 mod-97, 12% VAT arithmetic, PII masking, adversarial prompt-injection guardrails, dual-provider LLM extraction, and automated field-level evals).
 
-> **Project status:** Phases 0–6 are implemented, tested, and tagged on `main` (`v0.2.0-phase1-core` → `v0.9.0-phase6-hitl-ui`): core KZ FinTech validation, dual-provider LLM extraction, async `FastAPI` + `PostgreSQL 16` + `Alembic 0004` + `Docker Compose`, deterministic document router, dynamic `num_ctx`-coupled page windowing, anti-overfit prompt cleanup, structured OCR (90°/270° auto-rotation + 2-column reading order), targeted Page-1 ROI Re-OCR, generalized hybrid reconciler, PII-safe field evidence & hard-gate `review_status`, versioned DB/API (deferred OCR after SHA-256, `?force_reprocess=true`), Blind `Sample 3` lockbox evaluation, Phase 5.1 universal generalization fixes (`v0.7.1-phase5.1`), 5-model local LLM benchmark on 4 GiB VRAM, default local `qwen3:4b-instruct-2507-q4_K_M` (`Apache 2.0`, `num_ctx=6144`, `100% GPU`), DirectML/CUDA subprocess-isolated GPU OCR (`0 MiB` VRAM leak), HITL review audit trail (`PATCH /documents/{id}/review`, `GET /metrics/summary`), and optional Streamlit HITL Review UI & Quality Dashboard.
+> **Project status:** Phases 0–7 and `v1.0.1` are implemented, tested, and tagged on `main` (`v0.2.0-phase1-core` → `v1.0.1-hygiene-core`): core KZ FinTech validation, dual-provider LLM extraction, async `FastAPI` + `PostgreSQL 16` (`pgvector/pgvector:pg16`) + `Alembic 0005` + `Docker Compose`, deterministic document router, dynamic `num_ctx`-coupled page windowing, anti-overfit prompt cleanup, structured OCR (90°/270° auto-rotation + 2-column reading order), targeted Page-1 ROI Re-OCR, generalized hybrid reconciler, PII-safe field evidence & hard-gate `review_status`, versioned DB/API (deferred OCR after SHA-256, `?force_reprocess=true`), Blind `Sample 3` & Blind `Sample 4` lockbox evaluations (`21` unseen real public PDFs), Phase 5.1 universal generalization fixes, 5-model local LLM benchmark on 4 GiB VRAM, default local `qwen3:4b-instruct-2507-q4_K_M` (`Apache 2.0`, `num_ctx=6144`, `100% GPU`), DirectML/CUDA subprocess-isolated GPU OCR (`0 MiB` VRAM leak), HITL review audit trail (`PATCH /documents/{id}/review`, `GET /metrics/summary`), optional Streamlit HITL Review UI & Quality Dashboard, Phase 7 local `pgvector` Hybrid RAG + Grounded Contract Q&A (`bge-m3` + `qwen3:4b`, `GET /documents/{id}/chunks`, `POST /documents/{id}/qa`, UI Q&A expander), and `v1.0.1` universal hygiene fixes (garbled embedded-OCR detection, KZ/RU POA preamble date exclusion, null-safe blank template normalization, `0.05` tiyin tolerance).
 
-> **Project report (RU):** [PDF, 16 pages](docs/PROJECT_REPORT_RU.pdf) · [Markdown](docs/PROJECT_REPORT_RU.md) · [build & publishing guide](docs/README.md). A presentation-style technical overview of the repository snapshot `b8e8d44`: architecture, compliance and security, 50-PDF Golden Set and 14-PDF OOD results, limitations, roadmap, and reproducibility notes. All numbers are taken from `reports/`, tests, and CI; illustrations are generated programmatically.
+> **Project report (RU):** [PDF, 16 pages](docs/PROJECT_REPORT_RU.pdf) · [Markdown](docs/PROJECT_REPORT_RU.md) · [build & publishing guide](docs/README.md). A presentation-style technical overview of **`v1.0.1-hygiene-core`** (`69afc26`, Phases 0–7): architecture, compliance and security, Golden Set, 5-model local LLM benchmark, DirectML GPU OCR, Blind `Sample 3` & `Sample 4` lockbox evaluations, Phase 7 `pgvector` Hybrid RAG (`12/12` Recall@5, `100%` grounding & refusal), limitations, roadmap, and reproducibility notes. All numbers are taken from `reports/`, tests, and CI; illustrations are generated programmatically.
 
 ## Pipeline Architecture
 
 ```text
 PDF (invoice / contract / act / scan)
    │
-   ├─ 1. Parse (pypdf + OCR/ROI)  → page-level text, SHA-256, structured OCR (90°/270° + 2-col) & Page-1 ROI Re-OCR
+   ├─ 1. Parse (pypdf + OCR/ROI)  → page-level text, SHA-256, garbled embedded-OCR detection, structured OCR (90°/270° + 2-col) & Page-1 ROI Re-OCR
    ├─ 2. Route (router.py)        → classify invoice | contract | act (title-first, pages 1–2)
    ├─ 3. Window (windowing.py)    → high-signal page selection + hard token-budget guard
    ├─ 4. Guardrail (scanner)      → strip zero-width chars, quarantine prompt injection
-   ├─ 5. PII Mask (cloud only)    → redact KZ IBAN, BIN/IIN, phone, email
+   ├─ 5. PII Mask (cloud / RAG)   → redact KZ IBAN, BIN/IIN, phone, email
    ├─ 6. LLM Extract (extractor)  → Invoice or nullable ContractActExtraction (Ollama | OpenAI-compat)
-   ├─ 7. Reconcile (reconciler)   → generalized unit-price vs total, RU/KZ/EN VAT, BIN/IBAN & header grounding
-   ├─ 8. Validate & Evidence      → Decimal math, 12%/16% VAT, PII-safe FieldEvidence & hard-gate review_status
-   └─ 9. Persist (PostgreSQL)     → SQLAlchemy 2.0 async + Alembic 0003 (run_version, is_current, ON CONFLICT)
+   ├─ 7. Reconcile (reconciler)   → generalized unit-price vs total, RU/KZ/EN VAT, BIN/IBAN, POA-safe header grounding
+   ├─ 8. Validate & Evidence      → Decimal math (0.05 tolerance), 12%/16% VAT, PII-safe FieldEvidence & hard-gate review_status
+   ├─ 9. Persist (PostgreSQL 16)  → SQLAlchemy 2.0 async + pgvector + Alembic 0005 (run_version, is_current, ON CONFLICT, HNSW + FTS GIN)
+   └─ 10. Hybrid RAG & Q&A (rag/) → page-scoped PII-masked chunks, bge-m3 (keep_alive=0), BM25 + Cosine RRF, qwen3:4b Refusal Gate
 ```
 
 ## Implemented Modules (`src/invoice_intelligence/`)
 
 | Module | Responsibility |
 | --- | --- |
-| `config.py` | Typed `pydantic-settings` config (`llm_provider`: `local` or `openai`, default local `qwen3:4b-instruct-2507-q4_K_M` @ `ollama_num_ctx=6144`, `ocr_device`: `auto\|cpu\|cuda\|dml`, `ocr_release_gpu_after_doc`) |
+| `config.py` | Typed `pydantic-settings` config (`llm_provider`: `local` or `openai`, default local `qwen3:4b-instruct-2507-q4_K_M` @ `ollama_num_ctx=6144`, `math_tolerance=0.05`, `ocr_device`: `auto\|cpu\|cuda\|dml`, `ocr_release_gpu_after_doc`, RAG settings: `rag_enabled`, `ollama_embed_model=bge-m3`, `rag_embed_dim=1024`) |
 | `kz_rules.py` | Official KZ BIN/IIN mod-11 & ISO 13616 KZ IBAN mod-97 validators and deterministic generators |
-| `schemas.py` | Pydantic v2 contracts (`Party`, `LineItem`, `Invoice`, `ContractMeta`) plus nullable `ExtractedParty` & `ContractActExtraction` |
-| `parser.py` | Page-level `pypdf` extraction, SHA-256 hashing, structured `OcrBlock` (bboxes, confidence, latency), and backward-compatible `ParsedPage`/`ParsedDocument` |
+| `schemas.py` | Pydantic v2 contracts (`Party`, `LineItem`, `Invoice`, `ContractMeta`) plus nullable `ExtractedParty` & `ContractActExtraction` with null-safe blank template normalization (`"___"`, `"-"`, `"null"`, `buyer: None`) |
+| `parser.py` | Page-level `pypdf` extraction, SHA-256 hashing, universal `is_garbled_ocr_text()` embedded-OCR corruption detector, structured `OcrBlock` (bboxes, confidence, latency), and backward-compatible `ParsedPage`/`ParsedDocument` |
 | `ocr.py` | Optional pluggable ONNX OCR (`RapidOcrEngine`, `PP-OCRv5 cyrillic` + `pypdfium2`) supporting CPU, Windows DirectML (`onnxruntime-directml`), and CUDA (`onnxruntime-gpu`) with short-lived subprocess VRAM isolation (`0 MiB` leak on 4 GiB VRAM), upstream `RapidOCR 3.10.1` `DictConfig` DirectML patch, `needs_quarter_turn()` 90°/270° auto-rotation & gutter-based 2-column reading order |
 | `roi_ocr.py` | Title-anchored Page-1 300 DPI ROI crop, 1–6° deskew, mild CLAHE, safe `box_thresh` restore & strict non-regression merge (`ROI_OCR_ENABLED`) |
 | `router.py` | Deterministic `classify_document()` routing `invoice` / `contract` / `act` from pages 1–2 |
 | `windowing.py` | High-signal `select_page_window()` and `max_window_chars_for_ctx(num_ctx)` calibrated for dense Kazakh/Russian Cyrillic (`0.62 tok/char`), eliminating silent `ptok=4098` overflows and Ollama HTTP 400 context errors |
 | `pii.py` | Reversible deterministic masking of KZ IBAN, email, KZ phone, and 12-digit BIN/IIN |
 | `guardrails.py` | EN/RU prompt-injection scanner and zero-width unicode sanitizer |
-| `reconciler.py` | Generalized sentence-scoped unit-price vs total check, RU/KZ/EN VAT mode reconciliation, BIN/IBAN cleanup, header date/number grounding & cross-page annex completion |
+| `reconciler.py` | Generalized sentence-scoped unit-price vs total check, RU/KZ/EN VAT mode reconciliation, BIN/IBAN cleanup, RU/KZ POA preamble date exclusion, header date/number grounding & cross-page annex completion |
 | `validator.py` | Rule-based `InvoiceValidator` producing structured and human-readable `DiscrepancyReport` |
 | `evidence.py` | PII-masked `FieldEvidence` spans and transparent hard-gate `review_status` (`auto_accepted \| needs_review \| rejected \| missing \| ambiguous`) |
 | `dataset.py` | Reproducible synthetic KZ PDF invoice + JSON ground-truth golden-set generator |
@@ -45,10 +46,12 @@ PDF (invoice / contract / act / scan)
 | `evals.py` | Field-level accuracy, guardrail accuracy, validation match, p50/p95 latency, and Markdown reporting |
 | `eval_ood.py` | Out-of-Distribution (OOD) evaluator for real-world KZ (1C / R-1 / scans) & international PDFs |
 | `eval_suite.py` | Rigorous suite metrics: document exact match incl. nulls, null specificity, hallucination rate, CER/NED, coverage & FAR on `auto_accepted`, regression tracking, Wilson 95% CI, p50/p95 latencies |
-| `db/` | Async SQLAlchemy 2.0 ORM (`documents`, `line_items`, `validations`, `extraction_runs` with `run_version`/`is_current`, Alembic `0004` adding HITL review audit trail & immutable `extraction_runs` history), atomic `DocumentRepository` |
-| `api/` | Async FastAPI service (`v0.9.0`) with deferred OCR after SHA-256 check, `?force_reprocess=true`, `PATCH /documents/{id}/review`, `GET /metrics/summary`, `?review_status=` / `?document_type=` filters, `document_type`/`review_status`/`evidence` responses, and `GET /documents/{id}/report` |
-| `ui/` | Optional Streamlit HITL review UI & quality dashboard (`client.py`, `visualizer.py` with in-memory PDF `bbox` highlights, `app.py`) |
+| `db/` | Async SQLAlchemy 2.0 ORM (`documents`, `line_items`, `validations`, `extraction_runs` with `run_version`/`is_current`, `document_chunks` with `pgvector` `vector(1024)` HNSW + `search_tsv` GIN, Alembic `0001`–`0005`), atomic `DocumentRepository` |
+| `api/` | Async FastAPI service (`v1.0.0`) with deferred OCR after SHA-256 check, garbled-OCR re-OCR trigger, `?force_reprocess=true`, `PATCH /documents/{id}/review`, `GET /metrics/summary`, `GET /documents/{id}/chunks`, `POST /documents/{id}/qa`, `?review_status=` / `?document_type=` filters, `document_type`/`review_status`/`evidence` responses, and `GET /documents/{id}/report` |
+| `rag/` | Phase 7 Hybrid RAG package: `chunker.py` (page-scoped, PII-masked before storage/embedding), `embedder.py` (`OllamaEmbeddingProvider` with `keep_alive=0` + OpenAI-compatible), `retriever.py` (RU/KK/EN BM25 + cosine RRF, PostgreSQL native `pgvector <=>` + `ts_rank_cd` CTE, `lexical_only` fallback), `qa.py` (`ContractQAEngine`, `verify_citation`, Anti-Hallucination Refusal Gate) |
+| `ui/` | Optional Streamlit HITL review UI & quality dashboard (`client.py`, `visualizer.py` with in-memory PDF `bbox` highlights, compact `Contract Q&A (Grounded RAG)` expander, `app.py`) |
 | `scripts/benchmark_models.py` | 5-model local LLM benchmark harness producing [docs/model_benchmark.md](docs/model_benchmark.md) & [docs/model_benchmark_summary.csv](docs/model_benchmark_summary.csv) |
+| `scripts/eval_rag.py` | Phase 7 bilingual RU+KK RAG benchmark harness producing [docs/rag_benchmark.md](docs/rag_benchmark.md) |
 
 ## Quickstart
 
@@ -84,8 +87,10 @@ LLAMA_ARG_FIT_TARGET=256
 ```powershell
 winget install Ollama.Ollama
 ollama pull qwen3:4b-instruct-2507-q4_K_M
+ollama pull bge-m3   # required for Phase 7 Hybrid RAG embeddings (1.2 GB, dim=1024)
 uv run python -m invoice_intelligence.evals --provider local --model qwen3:4b-instruct-2507-q4_K_M --limit 5 --output reports/eval_qwen3_4b_smoke.json
 uv run python -m invoice_intelligence.evals --provider local --model qwen3:4b-instruct-2507-q4_K_M --limit 50 --output reports/eval_qwen3_4b_full.json
+uv run python scripts/eval_rag.py   # live Phase 7 bilingual RU+KK Hybrid RAG benchmark
 ```
 
 ## Historical Baseline Benchmarks (`qwen2.5:3b`, Phases 2–5, GTX 1650 Ti 4 GB VRAM)
@@ -249,7 +254,48 @@ Benchmarked back-to-back on two real scans (`s3_a08`, 8-page KZ scan → `s3_d01
 - **Why subprocess isolation was required:** on Windows WDDM/D3D12, `onnxruntime-directml` retains allocator pools for the lifetime of the process (`gc.collect()` freed `0 MiB`). Running GPU OCR inside a short-lived worker subprocess (`python -m invoice_intelligence.ocr`, ephemeral temp dir wiped on exit with no persistent PII) + scan-only best-effort Ollama unload returns VRAM to `94 MiB` after every scan.
 - **Upstream fix & fidelity:** includes a targeted workaround for `RapidOCR 3.10.1` passing `OmegaConf DictConfig` instead of `dict` to DirectML; OCR output matched CPU verbatim (`s3_a08`: `12,632` chars, `avg_conf=0.9554`; `s3_d01`: `1,591` chars, `avg_conf=0.9479`).
 
-## API Service & Docker Compose (Phase 3–6)
+### Blind `Sample 4` Lockbox Evaluation (`v0.7.0` vs `v0.9.0`, 21 Unseen Real Public PDFs, `qwen3:4b`)
+
+Executed under the one-way lockbox protocol (`REFERENCE_JSON_SHA256=84e6bf5d1e2892bb1da698ae96afb4f1cd699cebc0aedab0c85607ffdf9da3aa`, **`0` SHA-256 overlap** with Golden Set / Sample 1 / Sample 2 / Sample 3, frozen `git worktree` checkouts, cold start at `3849 MiB` free VRAM, `qwen3:4b-instruct-2507-q4_K_M`). Dataset: **`N=21`** (`100% real_public`: 8 contracts/accepts, 4 R-1 acts, 5 KZ invoices/ESF, 4 stress/international docs; `10` pure scans + `5` scans with corrupted embedded OCR + `6` native PDFs). Verdict: **`PARTIAL_SUCCESS`**.
+
+| Metric | `v0.7.0-phase5-lean` (CPU OCR, `num_ctx=8192`) | `v0.9.0-phase6-hitl-ui` (DirectML GPU OCR, `num_ctx=6144`) | Δ |
+| --- | :---: | :---: | :---: |
+| **Document Router (`document_type`)** | `11/21` (`52.4%`) | **`17/21` (`81.0%`)** | **`+28.6 pp`** |
+| **`clean_single_doc_only` (`N=17`) `DEM / all_fields`** | `8/17 (47.1%)` / `50/68 (73.5%)` | **`8/17 (47.1%)` / `51/68 (75.0%)`** | **`0` / `+1.5 pp`** |
+| **All 21 PDFs `DEM / all_fields`** | `9/21 (42.9%)` / `59/84 (70.2%)` | `8/21 (38.1%)` / `56/84 (66.7%)`\* | `-4.8 pp` / `-3.6 pp`\* |
+| **`doc_coverage / doc_FAR` (Auto-accepted)** | `3/21 (14.3%)` / `0.0%` | **`3/21 (14.3%)` / `0.0%` (`0/3` errors)** | **`0` false accepts** |
+| `hallucination_rate` | `16.7%` | **`14.1%`** | **`-2.6 pp`** |
+| **OCR latency (scans total / p95)** | `430.1 s` / `136.8 s` | **`193.0 s` / `46.7 s`** | **`2.23×` (`p95 2.93×`)** |
+| **E2E latency (total / p95)** | `1127.7 s` / `167.7 s` | **`810.7 s` / `76.9 s`** | **`-28.1%` (`p95 2.18×`)** |
+| `VRAM free / Timeouts` | `752 MiB` / `0` | **`854 MiB` (`0 MiB` leak) / `0`** | `0` timeouts |
+
+*\*4 of 6 formal regressions were page-2 selection on multi-act PDFs (`s4_b01`, `s4_b03`) where two separate R-1 acts are bundled in one PDF.*
+
+**`v1.0.1` universal hygiene fixes prompted by Blind `Sample 4`:**
+- **Garbled embedded-OCR detector** (`is_garbled_ocr_text()` in `parser.py`): `0` false positives across all `35` text PDFs (`real_samples`, `holdout_s3`, `holdout_s4`) and caught `3/3` corrupted embedded-OCR PDFs (`s4_a01`, `s4_c05`, `s4_d04`).
+- **KZ/RU POA preamble date exclusion** (`reconciler.py`): ignores power-of-attorney dates (`сенімхат` / `доверенность`) in the `[-40, +100]` char window before `document_date_from_p1_header` override (fixes `s4_a05` regression).
+- **Null-safe blank template normalization** (`ContractActExtraction` in `schemas.py`): normalizes `"___"`, `"-"`, `"null"`, and `buyer: None` placeholders to `None` / `ExtractedParty()`.
+- **Tightened tiyin math tolerance** (`config.py`): `math_tolerance` tightened from `Decimal("1.00")` to `Decimal("0.05")`.
+- *Methodological note:* after post-seal root-cause inspection, `Sample 4` is no longer a blind holdout for future code tuned on its findings.
+
+### Phase 7 Local `pgvector` Hybrid RAG & Grounded Contract Q&A (`bge-m3` + `qwen3:4b`)
+
+Full report: [docs/rag_benchmark.md](docs/rag_benchmark.md) · harness: [scripts/eval_rag.py](scripts/eval_rag.py). Benchmarked on **3 real bilingual RU+KK KZ contracts** (`52` pages total, `234` PII-masked chunks `1000/180`, `16` manually verified questions: `12` answerable RU+KK + `4` unanswerable RU+KK):
+
+| Metric | Measured Value |
+| --- | :---: |
+| **BM25 Lexical `Recall@5`** | `11/12 (91.7%)` *(missed `u_03`, 24p UralOil Appendix 1)* |
+| **Vector-only `bge-m3` `Recall@5`** | **`12/12 (100.0%)`** |
+| **Hybrid RRF (BM25 + `bge-m3`) `Recall@5`** | **`12/12 (100.0%)`** |
+| **Citation Grounding Rate** | **`12/12 (100.0%)`** *(exact page + substring/token overlap)* |
+| **Answer Fact Hit Rate (RU+KK)** | **`12/12 (100.0%)`** |
+| **Unanswerable Refusal Rate** | **`4/4 (100.0%)`** *(`0` hallucinations)* |
+| **Q&A Latency (`avg / p95`)** | `19.01 s / 26.18 s` |
+| **4 GiB VRAM Isolation (`nvidia-smi`)** | `3849 MiB` start → **`3849 MiB`** after `bge-m3` (`keep_alive=0`, **`0 MiB` leaked**) → `852 MiB` end (`qwen3:4b` warm) |
+
+- **Scope note:** live PostgreSQL 16 `pgvector` HNSW SQL was verified statically and via Alembic `0005` DDL plus portable SQLite/Python BM25+cosine RRF execution (Docker Desktop daemon was offline during the benchmark run).
+
+## API Service & Docker Compose (Phase 3–7)
 
 ### Endpoints
 
@@ -261,6 +307,8 @@ Benchmarked back-to-back on two real scans (`s3_a08`, 8-page KZ scan → `s3_d01
 | `GET` | `/documents/{id}` | Full record: `document_type`, `review_status`, guardrail status, PII counts, `extracted` JSON (plus legacy `invoice` alias), PII-safe `evidence`, HITL audit fields, validation summary, and OCR + LLM run telemetry |
 | `PATCH` | `/documents/{id}/review` | Submit human-in-the-loop review (`approved` \| `edited` \| `rejected`) with whitelisted field overrides (original `extraction_runs` remain immutable; `409` while `pending`/`processing`) |
 | `GET` | `/documents/{id}/report` | Structured + human-readable `DiscrepancyReport` (`409` if validation is unavailable yet) |
+| `GET` | `/documents/{id}/chunks` | List PII-masked page-scoped RAG chunks indexed for the document |
+| `POST` | `/documents/{id}/qa` | Grounded Hybrid RAG Q&A (BM25 + `bge-m3` cosine RRF + `qwen3:4b` Anti-Hallucination Refusal Gate + verbatim page citations) |
 | `GET` | `/metrics/summary` | Live operational & quality aggregates (counts by status/type/review/human decision, `auto_accept_rate`, `validation_pass_rate`, avg LLM/OCR latency, estimated cost) |
 
 ### Run Locally with Migrations
@@ -281,7 +329,7 @@ uv run streamlit run src/invoice_intelligence/ui/app.py
 ### Run with Docker Compose
 
 ```bash
-# Default: PostgreSQL 16 + FastAPI (points to host Ollama via host.docker.internal:11434)
+# Default: pgvector/pgvector:pg16 + FastAPI (RAG_ENABLED=true, OLLAMA_EMBED_MODEL=bge-m3, host Ollama via host.docker.internal:11434)
 docker compose up --build
 
 # Optional: also start containerized Ollama
@@ -299,4 +347,7 @@ docker compose --profile local-ollama up --build
 - **Phase 5 (Done, `v0.7.0-phase5-lean`):** Anti-overfit prompt/windowing leak cleanup, structured OCR (`OcrBlock`, 90°/270° auto-rotation, 2-column reading order), targeted Page-1 ROI Re-OCR (`ROI_OCR_ENABLED`), generalized hybrid reconciler (`no_invented_total_02`: `false → true`, `DEM`: `6/20 → 8/20`, `0` regressions on Sample 2 dev set), PII-safe field evidence & hard-gate `review_status`, and versioned DB/API (`Alembic 0003`, deferred OCR after SHA-256, `?force_reprocess=true`).
 - **Phase 5.1 & v0.8.0 (Done, `v0.7.1-phase5.1` & `v0.8.0-qwen3-gpu-ocr`):** Blind `Sample 3` lockbox evaluation (`v0.6.0` vs `v0.7.0`), universal router/reconciler/guardrail/evidence fixes, 5-model local LLM benchmark, switch to Apache 2.0 `qwen3:4b-instruct-2507-q4_K_M @ num_ctx=6144` with dynamic windowing, and subprocess-isolated DirectML/CUDA GPU OCR (`2.25×` faster scans, `0 MiB` VRAM leak).
 - **Phase 6 (Done, `v0.9.0-phase6-hitl-ui`):** Alembic `0004` HITL audit columns, `PATCH /documents/{id}/review` (immutable run history), `GET /metrics/summary`, `GET /documents` review/type filters, and modular Streamlit HITL Review UI + in-memory PDF `bbox` evidence viewer & Quality Dashboard.
-- **Next / Backlog (Planned):** Optional `pgvector` Contract Q&A (`GET /documents/{id}/qa`), refreshed Russian project report PDF (`docs/PROJECT_REPORT_RU.pdf`), fresh blind `Sample 4` holdout evaluation, and minor UI polish.
+- **Blind `Sample 4` Lockbox Evaluation (Done):** `21` unseen real public PDFs (`0` SHA-256 overlap, `qwen3:4b`), Router `52.4% → 81.0%`, DirectML GPU OCR `2.23×` faster (`p95 2.93×`), `doc_FAR=0.0%` (`3/21` auto-accepted).
+- **Phase 7 (Done, `v1.0.0-phase7-pgvector-rag`):** Local `pgvector` Hybrid RAG + Grounded Contract Q&A (`Alembic 0005`, `pgvector/pgvector:pg16`, `bge-m3` with `keep_alive=0`, BM25 + Cosine RRF, `GET /documents/{id}/chunks`, `POST /documents/{id}/qa`, UI Q&A expander, `12/12` Recall@5, `100%` grounding & refusal, `0 MiB` VRAM leak).
+- **`v1.0.1` Hygiene Core (Done, `v1.0.1-hygiene-core`):** Universal garbled embedded-OCR detector, KZ/RU POA preamble date exclusion, null-safe blank template normalization on `ContractActExtraction`, and tightened `math_tolerance=0.05`.
+- **Optional Backlog:** live Docker PG16 `pgvector` HNSW runtime verification, multi-document PDF splitting (`b01–b03`, `d03`), nullable `Invoice` extraction for blank international forms, Redis/ARQ background worker, and minor UI polish.

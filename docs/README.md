@@ -1,6 +1,6 @@
 # Документация проекта
 
-Презентационный технический обзор **Automated Invoice & Contract Intelligence Engine** на русском языке: PDF, Markdown-версия для GitHub/Confluence и исходники вёрстки.
+Презентационный технический обзор **Automated Invoice & Contract Intelligence Engine** (`v1.0.1-hygiene-core`, Phases 0–7) на русском языке: PDF, Markdown-версия для GitHub/Confluence и исходники вёрстки.
 
 ## Состав
 
@@ -8,6 +8,8 @@
 | --- | --- |
 | `PROJECT_REPORT_RU.pdf` | Основной отчёт: 16 страниц A4 landscape, обложка, оглавление, 13 разделов и приложение; футер, номера страниц, 14 PDF-закладок и метаданные |
 | `PROJECT_REPORT_RU.md` | Та же фактура в Markdown для GitHub и импорта в Confluence; картинки подключены относительно `docs/` |
+| `model_benchmark.md` / `.csv` | Бенчмарк 5 локальных LLM на 4 GiB VRAM (победитель: `qwen3:4b-instruct-2507-q4_K_M`, Apache 2.0) |
+| `rag_benchmark.md` | Бенчмарк Phase 7 `pgvector` Hybrid RAG на 3 реальных двуязычных RU+KK договорах (52 стр., `12/12` Recall@5) |
 | `assets/*.svg` | 8 векторных иллюстраций, сгенерированных кодом из данных репозитория |
 | `assets/*.png` | Растеризованные версии @2x, используются в PDF и Markdown |
 | `report-src/report.html` | HTML-исходник 16 страниц, использует классы из `report.css` |
@@ -82,14 +84,15 @@ uv run python -c "import pymupdf, pathlib; out=pathlib.Path(r'C:\TEMP\opencode\r
 
 ## Где менять цифры
 
-Отчёт намеренно разделяет три набора метрик: Golden Set v3 (50 PDF, 99.2%), smoke v4 (5 PDF, 97.6%) и OOD v4 (14 PDF, 10/12 текстовых `processed`). При обновлении данных синхронизируйте:
+Отчёт охватывает срез **`v1.0.1-hygiene-core`** (`69afc26`, Phases 0–7) и намеренно разделяет наборы метрик: Golden Set v3 (50 PDF), 5-модельный бенчмарк локальных LLM (4 GiB VRAM), реальные OOD S1/S2, слепые lockbox-выборки Blind S3 / Blind S4 и Phase 7 Hybrid RAG (52 стр., RU+KK). При обновлении данных синхронизируйте:
 
-- `report-src/build_assets.py` — числа внутри SVG (графики, дашборд, схемы, подписи);
+- `report-src/build_assets.py` — числа внутри SVG (архитектура, приватность, роадмап, графики, дашборд);
 - `report-src/report.html` — текст страниц, таблицы, KPI;
+- `report-src/render_report.py` — названия разделов, футер и метаданные PDF;
 - `PROJECT_REPORT_RU.md` — Markdown-версию;
 - корневой `README.md` — краткие метрики и ссылки.
 
-Источники фактов: `reports/eval_qwen3b_v3_full50.json`, `reports/eval_qwen3b_v4_smoke.json`, `reports/eval_ood_v3_baseline.json`, `reports/eval_ood_v4.json`, вывод `pytest --cov` и `ruff check .`. Каталоги `reports/` и `data/` в `.gitignore`, поэтому отчёты и наборы нужно прикладывать к публикации отдельно.
+Источники фактов: `reports/*.json`, `docs/model_benchmark.md`, `docs/rag_benchmark.md`, вывод `pytest --cov` и `ruff check .`. Каталоги `reports/` и `data/` в `.gitignore`, поэтому отчёты и наборы нужно прикладывать к публикации отдельно.
 
 ## Публикация в GitHub
 

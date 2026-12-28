@@ -176,202 +176,104 @@ def build_architecture() -> None:
         text(
             50,
             88,
-            "InvoicePipeline.process_pdf()  ·  parse → guardrail → PII → extract → validate",
-            size=18,
+            "10-этапная архитектура v1.0.1: parse/OCR → route → window → guard → PII → LLM → reconcile → validate → DB → Hybrid RAG",
+            size=17.5,
             fill=MUTED,
         )
     )
-    body.append(pill(1242, 34, 308, "Phase 2 · реализовано", TEAL_SOFT, TEAL_DARK, size=17, h=38, stroke="#BFE8E1"))
+    body.append(pill(1224, 34, 326, "v1.0.1 · Phases 0–7", TEAL_SOFT, TEAL_DARK, size=17, h=38, stroke="#BFE8E1"))
 
-    steps = [
-        (
-            "01",
-            "Парсинг PDF",
-            "pypdf · SHA-256",
-            BLUE,
-            BLUE_SOFT,
-            [
-                "Текст по страницам",
-                "SHA-256 и page_count",
-                "Эвристика скана:",
-                "< 30 символов на страницу",
-            ],
-            "ParsedDocument",
-        ),
-        (
-            "02",
-            "Guardrail",
-            "EN/RU prompt-injection",
-            AMBER,
-            AMBER_SOFT,
-            [
-                "10 EN/RU regex-паттернов",
-                "Очистка zero-width Unicode",
-                "Небезопасно → quarantined",
-                "LLM не вызывается",
-            ],
-            "GuardrailResult",
-        ),
-        (
-            "03",
-            "PII-маскирование",
-            "только cloud-провайдер",
-            VIOLET,
-            VIOLET_SOFT,
-            [
-                "KZ IBAN, BIN/IIN, тел., e-mail",
-                "Один токен на значение",
-                "Обратимая замена",
-                "Восстановление после LLM",
-            ],
-            "masked_text + redactions",
-        ),
-        (
-            "04",
-            "LLM-экстракция",
-            "Ollama / OpenAI-compatible",
-            TEAL,
-            TEAL_SOFT,
-            [
-                "Строгая JSON Schema, t = 0",
-                "До 3 попыток (retry)",
-                "Pydantic Invoice + unmask",
-                "Токены и латентность",
-            ],
-            "ExtractionResult",
-        ),
-        (
-            "05",
-            "Валидация",
-            "детерминированные правила",
-            INDIGO,
-            INDIGO_SOFT,
-            [
-                "Decimal-арифметика и итоги",
-                "НДС: 12%, included 12/16%",
-                "BIN mod-11, IBAN mod-97",
-                "Даты, дубли, допуск 1.00",
-            ],
-            "DiscrepancyReport",
-        ),
+    row1 = [
+        ("01", "Парсинг и OCR", "pypdf + DirectML GPU OCR", BLUE, BLUE_SOFT,
+         ["Текст по страницам + SHA-256", "Детектор битого OCR-слоя", "90°/270° поворот + 2 колонки", "Page-1 ROI Re-OCR (300 DPI)"], "ParsedDocument"),
+        ("02", "Router", "title-first классификатор", INDIGO, INDIGO_SOFT,
+         ["invoice | contract | act", "Заголовки стр. 1–2 (RU/KK/EN)", "Blind S4: 52.4% → 81.0%", "Выбор целевой схемы"], "document_type"),
+        ("03", "Windowing", "динамический бюджет", BLUE, BLUE_SOFT,
+         ["Отбор сигнальных страниц", "Связано с num_ctx = 6144", "0.62 tok/char (кириллица)", "0 переполнений ptok=4098"], "page_window"),
+        ("04", "Guardrail", "EN/RU/KK prompt-injection", AMBER, AMBER_SOFT,
+         ["Regex + ChatML-токены", "Очистка zero-width Unicode", "Угроза → quarantined", "0 вызовов LLM при атаке"], "GuardrailResult"),
+        ("05", "PII Mask", "cloud и RAG-индекс", VIOLET, VIOLET_SOFT,
+         ["KZ IBAN, BIN/IIN, тел., e-mail", "Обратимая подстановка", "Маскируется перед облаком", "Маскируется перед bge-m3"], "masked_text"),
+    ]
+    row2 = [
+        ("06", "LLM Extract", "Qwen3-4B / OpenAI-compat", TEAL, TEAL_SOFT,
+         ["Apache 2.0, 100% GPU (4 GB)", "Invoice | nullable Contract", "Нормализация пустых бланков", "Retry + учёт токенов"], "ExtractionResult"),
+        ("07", "Reconciler", "детерминированная сверка", INDIGO, INDIGO_SOFT,
+         ["Unit-price vs total (no halluc.)", "НДС RU/KZ/EN + BIN/IBAN", "Исключение дат доверенностей", "Кросс-страничные приложения"], "reconciled"),
+        ("08", "Validate & Gate", "комплаенс и Evidence", TEAL_DARK, TEAL_SOFT,
+         ["Decimal-арифметика (0.05)", "БИН mod-11, IBAN mod-97", "PII-safe FieldEvidence", "auto_accepted (0% doc_FAR)"], "review_status"),
+        ("09", "Persist & HITL", "PostgreSQL 16 + Alembic 0005", BLUE, BLUE_SOFT,
+         ["ON CONFLICT SHA-256", "Неизменяемые extraction_runs", "PATCH /review + аудит-лог", "Streamlit UI + bbox viewer"], "DocumentRecord"),
+        ("10", "Hybrid RAG Q&A", "pgvector + bge-m3 + RRF", VIOLET, VIOLET_SOFT,
+         ["Чанки 1000/180 с маской PII", "bge-m3 (keep_alive=0, 0 утечки)", "BM25 + Cosine RRF (12/12)", "Refusal Gate (4/4 отказ)"], "POST /qa"),
     ]
 
-    x0, card_w, gap, top, card_h = 50, 276, 30, 138, 292
-    for i, (num, title, sub, color, soft, bullets, artifact) in enumerate(steps):
-        x = x0 + i * (card_w + gap)
-        body.append(rect(x, top + 5, card_w, card_h, fill="#DCE6F2", rx=20, opacity=0.55))
-        body.append(rect(x, top, card_w, card_h, fill=PANEL, stroke=LINE, rx=20, sw=1.5))
-        body.append(f'<circle cx="{x + 39}" cy="{top + 42}" r="22" fill="{soft}"/>')
-        body.append(text(x + 39, top + 49, num, size=20, fill=color, weight=700, anchor="middle"))
-        body.append(text(x + 70, top + 50, title, size=22, fill=INK, weight=700))
-        body.append(text(x + 18, top + 83, sub, size=15.5, fill=MUTED))
-        body.append(line(x + 18, top + 99, x + card_w - 18, top + 99, stroke="#E8EDF4", sw=1.2))
-        for j, item in enumerate(bullets):
-            yy = top + 128 + j * 26
-            body.append(f'<circle cx="{x + 24}" cy="{yy - 5}" r="3.2" fill="{color}"/>')
-            body.append(text(x + 36, yy, item, size=16.5, fill=TEXT))
-        body.append(rect(x + 14, top + 247, card_w - 28, 30, fill=soft, rx=9))
-        body.append(text(x + card_w / 2, top + 267, artifact, size=15, fill=color, weight=700, anchor="middle", family=MONO))
+    x0, card_w, gap, card_h = 50, 276, 30, 240
+    for row_idx, (steps, top) in enumerate(((row1, 128), (row2, 412))):
+        for i, (num, title, sub, color, soft, bullets, artifact) in enumerate(steps):
+            x = x0 + i * (card_w + gap)
+            body.append(rect(x, top + 4, card_w, card_h, fill="#DCE6F2", rx=18, opacity=0.5))
+            body.append(rect(x, top, card_w, card_h, fill=PANEL, stroke=LINE, rx=18, sw=1.4))
+            body.append(f'<circle cx="{x + 34}" cy="{top + 36}" r="19" fill="{soft}"/>')
+            body.append(text(x + 34, top + 42, num, size=17, fill=color, weight=700, anchor="middle"))
+            body.append(text(x + 62, top + 42, title, size=20.5, fill=INK, weight=700))
+            body.append(text(x + 16, top + 71, sub, size=14.2, fill=MUTED))
+            body.append(line(x + 16, top + 85, x + card_w - 16, top + 85, stroke="#E8EDF4", sw=1.1))
+            for j, item in enumerate(bullets):
+                yy = top + 111 + j * 23
+                body.append(f'<circle cx="{x + 22}" cy="{yy - 4.5}" r="2.8" fill="{color}"/>')
+                body.append(text(x + 33, yy, item, size=14.8, fill=TEXT))
+            body.append(rect(x + 14, top + 198, card_w - 28, 28, fill=soft, rx=8))
+            body.append(text(x + card_w / 2, top + 217, artifact, size=13.5, fill=color, weight=700, anchor="middle", family=MONO))
+            if i < len(steps) - 1:
+                ax = x + card_w + 3
+                ay = top + card_h / 2
+                body.append(line(ax, ay, ax + gap - 9, ay, stroke="#94A3B8", sw=2.2))
+                body.append(arrow_head(ax + gap - 2, ay, color="#94A3B8", size=7))
+        if row_idx == 0:
+            # connector from step 05 down to step 06
+            sx = x0 + 4 * (card_w + gap) + card_w / 2
+            ex = x0 + card_w / 2
+            midy = 390
+            body.append(f'<path d="M {sx} 368 L {sx} {midy} L {ex} {midy} L {ex} 404" fill="none" stroke="#94A3B8" stroke-width="2.2"/>')
+            body.append(arrow_head(ex, 412, direction="down", color="#94A3B8", size=7))
 
-        if i < len(steps) - 1:
-            ax = x + card_w + 3
-            ay = top + card_h / 2
-            body.append(line(ax, ay, ax + gap - 9, ay, stroke="#94A3B8", sw=2.4))
-            body.append(arrow_head(ax + gap - 2, ay, color="#94A3B8", size=7))
-
-    # Outcome cards
+    # Outcome strip
     outcomes = [
-        (
-            "processed",
-            "Извлечение и валидация завершены. Флаг validation.is_valid показывает, есть ли расхождения.",
-            "47 из 50 на Golden Set",
-            TEAL,
-            TEAL_SOFT,
-            "#B9E5DD",
-        ),
-        (
-            "quarantined",
-            "Guardrail обнаружил инъекцию или zero-width символы. Текст не передаётся в LLM.",
-            "3 из 50 на Golden Set",
-            AMBER,
-            AMBER_SOFT,
-            "#F5D7A6",
-        ),
-        (
-            "failed",
-            "Исключение после retry: таймаут, ошибка API или невалидный JSON / схема.",
-            "0 из 50 на Golden Set",
-            RED,
-            RED_SOFT,
-            "#F3BDBD",
-        ),
+        ("processed", "Извлечено и провалидировано", "auto_accepted | needs_review | rejected", TEAL, "#B9E5DD"),
+        ("quarantined", "Изолировано до LLM", "prompt-injection / zero-width", AMBER, "#F5D7A6"),
+        ("scanned_needs_ocr", "Скан при выкл. OCR", "0 вызовов LLM, безопасный retry", BLUE, "#C9D9FB"),
+        ("failed", "Сбой после retry", "атомарный откат, санитизация", RED, "#F3BDBD"),
     ]
-    oy, ow, oh, ogap = 458, 476, 104, 36
-    for i, (name, _desc, stat, color, _soft, border) in enumerate(outcomes):
+    oy, ow, oh, ogap = 682, 357, 88, 24
+    for i, (name, l1, l2, color, border) in enumerate(outcomes):
         ox = 50 + i * (ow + ogap)
-        body.append(rect(ox, oy, ow, oh, fill="#FFFFFF", stroke=border, rx=16, sw=1.4))
-        body.append(rect(ox, oy, 7, oh, fill=color, rx=3.5))
-        body.append(text(ox + 24, oy + 31, name, size=19, fill=color, weight=700, family=MONO))
-        body.append(text(ox + ow - 20, oy + 31, stat, size=15.5, fill=color, weight=600, anchor="end"))
-        # wrap description manually at two lines
-        if i == 0:
-            l1, l2 = "Извлечение и валидация завершены.", "validation.is_valid показывает наличие расхождений."
-        elif i == 1:
-            l1, l2 = "Guardrail обнаружил инъекцию или zero-width.", "Текст не передаётся в LLM."
-        else:
-            l1, l2 = "Исключение после retry: таймаут, ошибка API", "или невалидный JSON / схема."
-        body.append(text(ox + 24, oy + 60, l1, size=16, fill=TEXT))
-        body.append(text(ox + 24, oy + 83, l2, size=16, fill=TEXT))
+        body.append(rect(ox, oy, ow, oh, fill="#FFFFFF", stroke=border, rx=14, sw=1.3))
+        body.append(rect(ox, oy, 6, oh, fill=color, rx=3))
+        body.append(text(ox + 20, oy + 29, name, size=17, fill=color, weight=700, family=MONO))
+        body.append(text(ox + 20, oy + 53, l1, size=15, fill=TEXT, weight=600))
+        body.append(text(ox + 20, oy + 74, l2, size=13.5, fill=MUTED))
 
-    # Engineering loop panel
-    py, ph = 600, 278
-    body.append(rect(50, py, 1500, ph, fill=PANEL, stroke=LINE, rx=20, sw=1.5))
-    body.append(text(80, py + 43, "Инженерный контур", size=26, fill=INK, weight=700))
-    body.append(text(380, py + 42, "воспроизводимость, измерение качества и CI", size=17, fill=MUTED))
-    body.append(pill(1282, py + 18, 238, "единый источник правды", BLUE_SOFT, BLUE, size=15, h=34, stroke="#C9D9FB"))
-
-    support = [
-        (
-            "Данные",
-            ["Golden Set: 50 PDF, seed = 42", "OOD: 14 реальных PDF (KZ + intl)", "PDF + JSON ground truth"],
-            BLUE,
-            BLUE_SOFT,
-        ),
-        (
-            "Оценка",
-            ["evals.py: 17 полей, p50 / p95", "eval_ood.py: 3 группы документов", "JSON-отчёты и Markdown-сводка"],
-            TEAL,
-            TEAL_SOFT,
-        ),
-        (
-            "Качество кода",
-            ["pytest: 27 passed", "coverage: 91% (958 statements)", "Ruff + GitHub Actions CI"],
-            INDIGO,
-            INDIGO_SOFT,
-        ),
-        (
-            "Конфигурация",
-            ["pydantic-settings, переменные .env", "provider: local / openai", "VAT rate, tolerance, feature flags"],
-            VIOLET,
-            VIOLET_SOFT,
-        ),
+    # Bottom summary bar
+    body.append(rect(50, 796, 1500, 96, fill=PANEL, stroke=LINE, rx=18, sw=1.4))
+    strip = [
+        ("API & Storage", "FastAPI v1.0.0 · pgvector HNSW · Alembic 0005"),
+        ("Local 4 GB GPU", "qwen3:4b (6144) · bge-m3 · DirectML OCR"),
+        ("Evals & Lockbox", "Golden 50 · 5 LLM · S1–S4 · RAG 52p"),
+        ("CI & Quality", "GitHub Actions · Py 3.12 · uv · Ruff clean"),
     ]
-    sx0, sy, sw, sg, sh = 80, py + 76, 342, 24, 152
-    for i, (title, lines_, color, _soft) in enumerate(support):
-        sx = sx0 + i * (sw + sg)
-        body.append(rect(sx, sy, sw, sh, fill="#F9FBFD", stroke="#E4EBF3", rx=16, sw=1.2))
-        body.append(f'<circle cx="{sx + 30}" cy="{sy + 32}" r="10" fill="{color}"/>')
-        body.append(text(sx + 50, sy + 39, title, size=20, fill=INK, weight=700))
-        for j, item in enumerate(lines_):
-            yy = sy + 75 + j * 27
-            body.append(text(sx + 22, yy, item, size=16, fill=TEXT))
+    sw, sg = 344, 28
+    for i, (title, desc) in enumerate(strip):
+        sx = 76 + i * (sw + sg)
+        body.append(text(sx, 834, title, size=17, fill=INK, weight=700))
+        body.append(text(sx, 862, desc, size=13, fill=MUTED))
 
     body.append(
         text(
             50,
-            920,
-            "Источник: src/invoice_intelligence/pipeline.py, extractor.py, validator.py  ·  срез: коммит b8e8d44, ветка phase2-extraction-evals",
-            size=14.5,
+            924,
+            "Источник: src/invoice_intelligence/ (pipeline.py, ocr.py, router.py, windowing.py, reconciler.py, rag/, api/, db/, ui/)  ·  v1.0.1-hygiene-core (69afc26)",
+            size=14,
             fill=FAINT,
         )
     )
@@ -391,8 +293,8 @@ def build_privacy_routing() -> None:
         text(
             50,
             86,
-            "Маскирование PII включается только для облачного провайдера; локальный контур оставляет сырой текст на машине",
-            size=18,
+            "Маскирование PII включается для cloud-провайдера и перед индексацией RAG-чанков; локальный контур работает на 4 GB VRAM",
+            size=17.5,
             fill=MUTED,
         )
     )
@@ -406,16 +308,16 @@ def build_privacy_routing() -> None:
             "kicker": "ЛОКАЛЬНЫЙ КОНТУР",
             "title": "Приватность по умолчанию",
             "chip": "llm_provider = local",
-            "subtitle": "Ollama  ·  qwen2.5:3b  ·  GTX 1650 Ti 4 GB",
+            "subtitle": "Qwen3-4B (Apache 2.0)  ·  bge-m3  ·  DirectML GPU OCR",
             "steps": [
-                ("PDF-счёт", "исходный файл; SHA-256 считается до обработки"),
-                ("pypdf + Guardrail", "небезопасный документ → quarantined, LLM не вызывается"),
-                ("Ollama /api/chat", "сырой текст не маскируется и не покидает машину"),
-                ("LLM → Pydantic Invoice", "строгая JSON Schema, temperature = 0, до 3 попыток"),
-                ("InvoiceValidator", "арифметика, НДС, BIN/IBAN, даты, дубли"),
+                ("PDF / скан / битый OCR", "SHA-256 до OCR; subprocess DirectML OCR (0 MiB утечки)"),
+                ("Router + Window + Guardrail", "RU/KK/EN классификация; инъекции → quarantined до LLM"),
+                ("Qwen3-4B @ num_ctx=6144", "100% GPU (~3.1 GB VRAM), данные не покидают машину"),
+                ("Reconciler + Validator + Gate", "БИН/IBAN/НДС (0.05), PII-safe Evidence и review_status"),
+                ("pgvector Hybrid RAG (bge-m3)", "PII маскируется до эмбеддингов; keep_alive=0 (0 MiB утечки)"),
             ],
-            "footer_title": "Данные не покидают машину  ·  $0 за документ",
-            "footer_text": "100% локальное исполнение: 2.2 GB VRAM, без передачи текста во внешние API",
+            "footer_title": "Данные не покидают периметр  ·  $0 за документ",
+            "footer_text": "100% локальное исполнение на GTX 1650 Ti (4 GB VRAM): без внешних API",
         },
         {
             "x": 812,
@@ -425,13 +327,13 @@ def build_privacy_routing() -> None:
             "kicker": "ОБЛАЧНЫЙ КОНТУР",
             "title": "PII не уходит в облако",
             "chip": "llm_provider = openai",
-            "subtitle": "OpenAI-compatible API  ·  gpt-4o-mini по умолчанию",
+            "subtitle": "OpenAI-compatible API  ·  gpt-4o-mini / cloud embeddings",
             "steps": [
-                ("PDF-счёт", "исходный файл; SHA-256 считается до обработки"),
-                ("pypdf + Guardrail", "небезопасный документ → quarantined, LLM не вызывается"),
-                ("PII Mask", "KZ IBAN, BIN/IIN, телефон, e-mail → [KZ_BIN_IIN_1] и др."),
-                ("OpenAI-compatible API", "в облако уходят только плейсхолдеры; модель обязана их вернуть"),
-                ("unmask → Invoice → Validator", "исходные реквизиты восстанавливаются локально до проверки"),
+                ("PDF / скан / битый OCR", "исходный файл; SHA-256 считается до дорогого OCR"),
+                ("Router + Window + Guardrail", "небезопасный документ → quarantined, LLM не вызывается"),
+                ("PII Mask", "KZ IBAN, BIN/IIN, тел., e-mail → [KZ_BIN_IIN_1] и др."),
+                ("OpenAI-compatible API", "в облако уходят только плейсхолдеры; модель возвращает их"),
+                ("unmask → Validate → RAG", "реквизиты восстанавливаются локально; чанки остаются в маске"),
             ],
             "footer_title": "Чувствительные идентификаторы не уходят в облако",
             "footer_text": "Оценка стоимости по токенам (gpt-4o-mini: $0.15 / $0.60 за 1M input / output)",
@@ -496,137 +398,56 @@ def build_roadmap() -> None:
     body: list[str] = [rect(0, 0, W, H, fill=PAGE_BG, rx=0)]
     body.append(text(50, 54, "Роадмап проекта", size=36, fill=INK, weight=700))
     body.append(
-        text(50, 86, "Phase 0–2 реализованы и измерены; Phase 3 — следующий инженерный рубеж", size=18, fill=MUTED)
+        text(50, 86, "Phases 0–7 и v1.0.1 реализованы, измерены и опубликованы; опциональный бэклог — для масштабирования", size=17.5, fill=MUTED)
     )
 
     phases = [
-        {
-            "phase": "Phase 0",
-            "status": "Done",
-            "title": "Фундамент",
-            "color": TEAL,
-            "soft": TEAL_SOFT,
-            "border": "#B9E5DD",
-            "dash": None,
-            "bullets": [
-                "uv + Python 3.12",
-                "Ruff: линт и формат",
-                "Структура пакета src/",
-                "Settings на pydantic-settings",
-                "GitHub Actions CI",
-            ],
-        },
-        {
-            "phase": "Phase 1",
-            "status": "Done",
-            "title": "Ядро и комплаенс",
-            "color": TEAL,
-            "soft": TEAL_SOFT,
-            "border": "#B9E5DD",
-            "dash": None,
-            "bullets": [
-                "Invoice / Party / LineItem",
-                "pypdf: текст, SHA-256, сканы",
-                "PII-маскирование и unmask",
-                "Guardrails EN/RU",
-                "BIN mod-11, IBAN mod-97",
-                "Golden Set: 50 PDF, seed 42",
-            ],
-        },
-        {
-            "phase": "Phase 2",
-            "status": "Done · current",
-            "title": "LLM-экстракция и evals",
-            "color": TEAL_DARK,
-            "soft": "#DDF4F0",
-            "border": TEAL,
-            "dash": None,
-            "bullets": [
-                "Dual-provider LLM extractor",
-                "InvoicePipeline end-to-end",
-                "50-PDF бенчмарк: 99.2% полей",
-                "OOD 14 PDF: 25% → 83.3%",
-                "27 тестов, coverage 91%",
-                "Отчёты в reports/*.json",
-            ],
-        },
-        {
-            "phase": "Phase 3",
-            "status": "Next",
-            "title": "Сервис и хранение",
-            "color": BLUE,
-            "soft": BLUE_SOFT,
-            "border": BLUE,
-            "dash": "8 7",
-            "bullets": [
-                "FastAPI: POST /documents",
-                "GET /documents/{id}",
-                "GET /documents/{id}/report",
-                "PostgreSQL async + Alembic",
-                "Идемпотентность по SHA-256",
-                "Docker Compose",
-            ],
-        },
-        {
-            "phase": "Phase 3+",
-            "status": "Planned",
-            "title": "Production hardening",
-            "color": SLATE,
-            "soft": "#EEF2F7",
-            "border": "#C7D2E0",
-            "dash": "6 7",
-            "bullets": [
-                "OCR fallback для сканов",
-                "Chunked / two-pass извлечение",
-                "Оценка line-item полей",
-                "Контрактные тесты API",
-                "Живой бенчмарк cloud-провайдера",
-            ],
-        },
+        {"phase": "Phases 0–2", "status": "Done · v0.3", "title": "Ядро и Golden Set", "color": TEAL, "soft": TEAL_SOFT, "border": "#B9E5DD", "dash": None,
+         "bullets": ["BIN/IBAN, НДС 12/16%, Pydantic", "PII + Guardrails EN/RU", "Dual-provider LLM extractor", "50-PDF Golden Set: 99.2%", "OOD S1 (14 PDF): 25%→83%"]},
+        {"phase": "Phases 3–4", "status": "Done · v0.6", "title": "API, БД и OCR", "color": TEAL, "soft": TEAL_SOFT, "border": "#B9E5DD", "dash": None,
+         "bullets": ["FastAPI + PG16 + Alembic", "ON CONFLICT + retry safety", "Docker Compose + CI", "Router + Windowing (0 overflow)", "RapidOCR PP-OCRv5 cyrillic"]},
+        {"phase": "Phases 5–5.1", "status": "Done · v0.8", "title": "Anti-Overfit и GPU", "color": TEAL, "soft": TEAL_SOFT, "border": "#B9E5DD", "dash": None,
+         "bullets": ["Чистка утечек + Reconciler", "Evidence + review_status", "Blind S3 lockbox (22 PDF)", "5 моделей → Qwen3-4B (Ap. 2)", "DirectML GPU OCR (2.25×)"]},
+        {"phase": "Phase 6–7", "status": "Done · v1.0.1", "title": "HITL, RAG и Hygiene", "color": TEAL_DARK, "soft": "#DDF4F0", "border": TEAL, "dash": None,
+         "bullets": ["Alembic 0004 + HITL UI", "Blind S4 lockbox (21 PDF)", "pgvector + bge-m3 RRF RAG", "Q&A: 12/12, 100% refusal", "v1.0.1: OCR/POA/null/0.05"]},
+        {"phase": "Backlog", "status": "Optional", "title": "Масштабирование", "color": SLATE, "soft": "#EEF2F7", "border": "#C7D2E0", "dash": "6 7",
+         "bullets": ["Live Docker PG16 HNSW тест", "Multi-doc PDF splitting", "Nullable Invoice (бланки)", "ARQ/Celery + Redis очередь", "Полировка Streamlit UI"]},
     ]
 
     col_w, col_gap, x_start = 288, 18, 50
     centers = [x_start + i * (col_w + col_gap) + col_w / 2 for i in range(len(phases))]
     line_y = 136
     body.append(line(x_start + 30, line_y, centers[-1], line_y, stroke="#C8D4E3", sw=4))
-    # progress overlay up to Phase 2
-    body.append(line(x_start + 30, line_y, centers[2], line_y, stroke=TEAL, sw=4))
+    body.append(line(x_start + 30, line_y, centers[3], line_y, stroke=TEAL, sw=4))
 
     for i, p in enumerate(phases):
         cx = centers[i]
-        body.append(text(cx, 114, p["phase"], size=17, fill=p["color"] if i < 4 else MUTED, weight=700, anchor="middle"))
-        if i <= 2:
+        body.append(text(cx, 114, p["phase"], size=16.5, fill=p["color"] if i < 4 else MUTED, weight=700, anchor="middle"))
+        if i <= 3:
             body.append(f'<circle cx="{cx}" cy="{line_y}" r="15" fill="{TEAL_SOFT}" stroke="{TEAL}" stroke-width="4"/>')
-            body.append(
-                f'<path d="M {cx-6} {line_y} l 4.5 4.5 l 8 -9" fill="none" stroke="{TEAL_DARK}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
-            )
-        elif i == 3:
-            body.append(f'<circle cx="{cx}" cy="{line_y}" r="15" fill="#FFFFFF" stroke="{BLUE}" stroke-width="4"/>')
-            body.append(f'<circle cx="{cx}" cy="{line_y}" r="6" fill="{BLUE}"/>')
+            body.append(f'<path d="M {cx-6} {line_y} l 4.5 4.5 l 8 -9" fill="none" stroke="{TEAL_DARK}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>')
         else:
             body.append(f'<circle cx="{cx}" cy="{line_y}" r="15" fill="#FFFFFF" stroke="#9FB0C5" stroke-width="4"/>')
 
         x = x_start + i * (col_w + col_gap)
         y, h = 166, 372
         body.append(rect(x, y + 5, col_w, h, fill="#DCE6F2", rx=18, opacity=0.45))
-        body.append(
-            rect(x, y, col_w, h, fill=PANEL, stroke=p["border"], rx=18, sw=2 if i == 3 else 1.4, dash=p["dash"])
-        )
+        body.append(rect(x, y, col_w, h, fill=PANEL, stroke=p["border"], rx=18, sw=2 if i == 3 else 1.4, dash=p["dash"]))
         body.append(rect(x, y, col_w, 8, fill=p["color"], rx=4, opacity=0.95))
-        body.append(pill(x + 20, y + 24, 124, p["status"], p["soft"], p["color"], size=14.5, h=30))
-        body.append(text(x + 20, y + 94, p["title"], size=22.5, fill=INK, weight=700))
+        body.append(pill(x + 20, y + 24, 146, p["status"], p["soft"], p["color"], size=14.5, h=30))
+        body.append(text(x + 20, y + 94, p["title"], size=22, fill=INK, weight=700))
         body.append(line(x + 20, y + 112, x + col_w - 20, y + 112, stroke="#E6ECF3", sw=1.2))
         for j, item in enumerate(p["bullets"]):
-            yy = y + 145 + j * 35
+            yy = y + 148 + j * 38
             body.append(f'<circle cx="{x + 27}" cy="{yy - 5.5}" r="3.5" fill="{p["color"]}"/>')
-            body.append(text(x + 40, yy, item, size=16.2, fill=TEXT if i < 4 else "#42526A"))
+            body.append(text(x + 40, yy, item, size=15.8, fill=TEXT if i < 4 else "#42526A"))
 
     body.append(
         text(
             50,
             588,
-            "Done — реализовано и подтверждено тестами / отчётами; Next и Planned — план, не входит в текущий срез документации.",
-            size=14.5,
+            "Done — реализовано, затегировано (v0.2.0 → v1.0.1-hygiene-core) и подтверждено тестами / отчётами; Optional — идеи развития после релиза.",
+            size=14.2,
             fill=FAINT,
         )
     )
@@ -699,73 +520,46 @@ def build_iterations_chart() -> None:
 
 
 def build_field_accuracy_chart() -> None:
-    W, H = 1200, 860
+    W, H = 1200, 640
     body: list[str] = [rect(0, 0, W, H, fill="#F8FAFD", stroke=LINE, rx=24, sw=1.4)]
-    body.append(text(48, 54, "Точность по 17 полям · 50 PDF", size=30, fill=INK, weight=700))
+    body.append(text(48, 54, "Бенчмарк 5 локальных LLM (4 GiB VRAM)", size=30, fill=INK, weight=700))
     body.append(
-        text(48, 84, "qwen2.5:3b  ·  47 обработанных документов  ·  16 из 17 полей — 100.0%", size=17, fill=MUTED)
+        text(48, 84, "GTX 1650 Ti · 5 RU/KZ счетов (35 полей) · temperature=0 · 100% GPU · 0 <think> тегов", size=16.5, fill=MUTED)
     )
 
-    fields = [
-        ("invoice_number", 1.0),
-        ("invoice_date", 1.0),
-        ("delivery_date", 1.0),
-        ("due_date", 1.0),
-        ("currency", 1.0),
-        ("supplier.name", 1.0),
-        ("supplier.bin_iin", 1.0),
-        ("supplier.iban", 1.0),
-        ("buyer.name", 1.0),
-        ("buyer.bin_iin", 1.0),
-        ("buyer.iban", 1.0),
-        ("subtotal", 1.0),
-        ("vat_amount", 1.0),
-        ("total_amount", 1.0),
-        ("line_items_count", 1.0),
-        ("line_items_totals", 1.0),
-        ("vat_mode", 0.8723404255319149),
+    models = [
+        ("qwen3:4b (Q4_K_M) ★", "Apache 2.0 · 2.9 GB · ctx 4096", 94.3, "33/35", "20.0 s", TEAL),
+        ("qwen2.5:3b (baseline)", "Non-Commercial · 2.1 GB · ctx 4096", 85.7, "30/35", "13.9 s", "#3B82F6"),
+        ("qwen3:4b (Q5_K_M)*", "Apache 2.0 · 3.1 GB · ctx 2048", 74.3, "26/35", "14.8 s", "#6366F1"),
+        ("gemma3:4b", "Gemma Terms · 2.8 GB · ctx 4096", 74.3, "26/35", "16.9 s", "#94A3B8"),
+        ("phi4-mini", "MIT · 2.8 GB · ctx 4096", 68.6, "24/35", "13.8 s", "#CBD5E1"),
     ]
-    label_x, bar_x, bar_w, value_x = 48, 352, 690, 1058
-    top_y, row_h, bar_h = 148, 37, 19
-    body.append(text(bar_x, 124, "0%", size=13.5, fill=FAINT))
-    body.append(text(bar_x + bar_w * 0.5, 124, "50%", size=13.5, fill=FAINT, anchor="middle"))
-    body.append(text(bar_x + bar_w, 124, "100%", size=13.5, fill=FAINT, anchor="end"))
-    for frac in (0.5, 0.75, 1.0):
+    bar_x, bar_w = 390, 640
+    top_y, row_h, bar_h = 152, 82, 34
+    for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
         xx = bar_x + bar_w * frac
-        body.append(line(xx, 132, xx, top_y + 16 * row_h + bar_h + 2, stroke="#E8EEF5", sw=1.1, dash="3 5"))
+        body.append(line(xx, 130, xx, top_y + 4 * row_h + bar_h + 16, stroke="#E5ECF4", sw=1.2))
+        body.append(text(xx, 122, f"{int(frac * 100)}%", size=14, fill=FAINT, anchor="middle"))
 
-    for i, (name, value) in enumerate(fields):
+    for i, (name, meta, pct, score, lat, color) in enumerate(models):
         yy = top_y + i * row_h
-        color = AMBER if name == "vat_mode" else TEAL
-        bar_fill = "#F59E0B" if name == "vat_mode" else TEAL
-        body.append(text(label_x, yy + 14.5, name, size=16.5, fill=TEXT if name != "vat_mode" else "#92400E", family=MONO))
-        body.append(rect(bar_x, yy, bar_w, bar_h, fill="#E9EEF5", rx=bar_h / 2))
-        body.append(rect(bar_x, yy, bar_w * value, bar_h, fill=bar_fill, rx=bar_h / 2, opacity=0.95))
-        body.append(
-            text(value_x, yy + 15, f"{value * 100:.1f}%", size=17, fill=color, weight=700)
-        )
+        body.append(text(48, yy + 18, name, size=18.5, fill=INK if i == 0 else TEXT, weight=700 if i == 0 else 600))
+        body.append(text(48, yy + 40, meta, size=13.5, fill=MUTED))
+        body.append(rect(bar_x, yy + 4, bar_w, bar_h, fill="#E9EEF5", rx=9))
+        body.append(rect(bar_x, yy + 4, bar_w * pct / 100, bar_h, fill=color, rx=9))
+        body.append(text(bar_x + bar_w + 18, yy + 22, f"{pct:.1f}% ({score})", size=17.5, fill=TEAL_DARK if i == 0 else TEXT, weight=700))
+        body.append(text(bar_x + bar_w + 18, yy + 42, f"avg {lat}", size=13.5, fill=MUTED))
 
-    # callout for vat_mode
-    cy = top_y + 16 * row_h + 2
-    body.append(rect(730, cy + 28, 422, 34, fill=AMBER_SOFT, stroke="#F5D7A6", rx=10, sw=1))
+    body.append(rect(48, 566, 1104, 48, fill=TEAL_SOFT, stroke="#B9E5DD", rx=12, sw=1.1))
     body.append(
         text(
-            941,
-            cy + 50,
-            "Все 6 ошибок: zero_0 («НДС 0%») → exempt («Без НДС»)",
+            600,
+            596,
+            "* Q5_K_M: HTTP 400 на kz_06 (2484 tok > 2048). С LLAMA_ARG_FIT_TARGET=256 Q4_K_M держит 100% GPU до num_ctx=6144 (~3.1 GB).",
             size=14.8,
-            fill="#92400E",
+            fill=TEAL_DARK,
             weight=600,
             anchor="middle",
-        )
-    )
-    body.append(
-        text(
-            48,
-            846,
-            "Деньги сравниваются с допуском 0.01; итоговый overall field accuracy — 99.2% (793 из 799 проверок).",
-            size=14.5,
-            fill=FAINT,
         )
     )
     save("chart_field_accuracy.svg", svg_doc(W, H, "".join(body)))
@@ -779,81 +573,75 @@ def build_field_accuracy_chart() -> None:
 def build_ood_chart() -> None:
     W, H = 1320, 750
     body: list[str] = [rect(0, 0, W, H, fill="#F8FAFD", stroke=LINE, rx=24, sw=1.4)]
-    body.append(text(48, 54, "OOD-стресс-тест: 14 реальных PDF", size=30, fill=INK, weight=700))
+    body.append(text(48, 54, "Реальные данные: OOD S1/S2 и Blind S3/S4", size=30, fill=INK, weight=700))
     body.append(
         text(
             48,
             84,
-            "qwen2.5:3b  ·  доля текстовых PDF, доведённых до статуса processed  ·  v3 baseline → v4",
+            "Честная прогрессия от v3 (qwen2.5:3b, CPU OCR) до v0.9.0 (qwen3:4b, DirectML GPU OCR)",
             size=16.5,
             fill=MUTED,
         )
     )
 
-    # legend
     body.append(rect(930, 30, 14, 14, fill="#94A3B8", rx=4))
-    body.append(text(952, 43, "v3 baseline", size=15.5, fill=TEXT, weight=600))
-    body.append(rect(1078, 30, 14, 14, fill=TEAL, rx=4))
-    body.append(text(1100, 43, "v4", size=15.5, fill=TEXT, weight=600))
+    body.append(text(952, 43, "Baseline", size=15.5, fill=TEXT, weight=600))
+    body.append(rect(1058, 30, 14, 14, fill=TEAL, rx=4))
+    body.append(text(1080, 43, "Upgrade", size=15.5, fill=TEXT, weight=600))
 
-    x_left, x_right, y_top, y_bottom = 86, 910, 140, 548
+    x_left, x_right, y_top, y_bottom = 86, 916, 140, 548
     for tick in (0, 25, 50, 75, 100):
         y = y_bottom - (tick / 100) * (y_bottom - y_top)
         body.append(line(x_left, y, x_right, y, stroke="#E3EAF2", sw=1.3))
         body.append(text(x_left - 14, y + 6, f"{tick}%", size=15.5, fill=FAINT, anchor="end"))
 
     groups = [
-        ("KZ text", "6 PDF", 50.0, "3/6", 83.3, "5/6"),
-        ("International", "6 PDF", 0.0, "0/6", 83.3, "5/6"),
-        ("Все текстовые", "12 PDF", 25.0, "3/12", 83.3, "10/12"),
+        ("OOD S1", "processed (12)", 25.0, "3/12", 83.3, "10/12"),
+        ("Dev S2", "DEM (20 scans)", 30.0, "6/20", 40.0, "8/20"),
+        ("Blind S3", "DEM (22 PDF)", 22.7, "5/22", 31.8, "7/22"),
+        ("Blind S4", "Router (21 PDF)", 52.4, "11/21", 81.0, "17/21"),
     ]
-    centers = [218, 506, 796]
-    bar_w = 84
-    for (name, sub, v3, n3, v4, n4), cx in zip(groups, centers, strict=True):
+    centers = [194, 402, 610, 818]
+    bar_w = 68
+    for (name, sub, v0, n0, v1, n1), cx in zip(groups, centers, strict=True):
         for offset, value, count, color, dark in (
-            (-bar_w - 9, v3, n3, "#94A3B8", "#475569"),
-            (9, v4, n4, TEAL, TEAL_DARK),
+            (-bar_w - 6, v0, n0, "#94A3B8", "#475569"),
+            (6, v1, n1, TEAL, TEAL_DARK),
         ):
             bx = cx + offset
             h = (value / 100) * (y_bottom - y_top)
-            if h > 0:
-                yt = y_bottom - h
-                body.append(rect(bx, yt, bar_w, h, fill=color, rx=10, opacity=0.95))
-                body.append(text(bx + bar_w / 2, yt - 24, f"{value:.1f}%", size=22, fill=dark, weight=700, anchor="middle"))
-                body.append(text(bx + bar_w / 2, yt - 6, count, size=14.5, fill=MUTED, anchor="middle"))
-            else:
-                body.append(rect(bx, y_bottom - 4, bar_w, 4, fill=color, rx=2))
-                body.append(text(bx + bar_w / 2, y_bottom - 14, "0.0%", size=21, fill=dark, weight=700, anchor="middle"))
-                body.append(text(bx + bar_w / 2, y_bottom - 36, count, size=14.5, fill=MUTED, anchor="middle"))
-        body.append(text(cx, y_bottom + 38, name, size=20.5, fill=INK, weight=700, anchor="middle"))
-        body.append(text(cx, y_bottom + 62, sub, size=15.5, fill=MUTED, anchor="middle"))
+            yt = y_bottom - h
+            body.append(rect(bx, yt, bar_w, h, fill=color, rx=9, opacity=0.95))
+            body.append(text(bx + bar_w / 2, yt - 24, f"{value:.1f}%", size=18.5, fill=dark, weight=700, anchor="middle"))
+            body.append(text(bx + bar_w / 2, yt - 6, count, size=13, fill=MUTED, anchor="middle"))
+        body.append(text(cx, y_bottom + 36, name, size=19, fill=INK, weight=700, anchor="middle"))
+        body.append(text(cx, y_bottom + 59, sub, size=13.5, fill=MUTED, anchor="middle"))
 
-    # right KPI panel
     px, pw = 952, 328
     body.append(rect(px, 126, pw, 124, fill=TEAL_SOFT, stroke="#B9E5DD", rx=18, sw=1.3))
-    body.append(text(px + 24, 166, "+58.3 п.п.", size=37, fill=TEAL_DARK, weight=700))
-    body.append(text(px + 24, 194, "текстовых PDF обработано", size=16, fill=TEXT, weight=600))
-    body.append(text(px + 24, 222, "3/12 → 10/12  ·  25.0% → 83.3%", size=17, fill=TEAL_DARK, weight=700))
+    body.append(text(px + 24, 166, "2.23× быстрее", size=32, fill=TEAL_DARK, weight=700))
+    body.append(text(px + 24, 194, "DirectML GPU OCR на Blind S4", size=15.5, fill=TEXT, weight=600))
+    body.append(text(px + 24, 222, "430.1 s → 193.0 s · p95 2.93×", size=16, fill=TEAL_DARK, weight=700))
 
     stats = [
-        ("KZ text · точность полей", "90.5% → 91.4%", "19/21 → 32/35"),
-        ("International · точность полей", "— → 82.8%", "24/29"),
-        ("Детекция сканов", "100% → 100%", "14/14 в обеих версиях"),
-        ("Synthetic smoke (5 PDF)", "98.8% → 97.6%", "регрессия: 83/85 полей"),
+        ("Blind S4 · single-doc (N=17)", "73.5% → 75.0%", "DEM 47.1% (8/17)"),
+        ("Blind S4 · Auto-accepted", "doc_FAR = 0.0%", "3/21 (0 ошибок)"),
+        ("Blind S4 · hallucination_rate", "16.7% → 14.1%", "−2.6 п.п."),
+        ("Blind S4 · E2E p95 / VRAM", "167.7 s → 76.9 s", "0 утечек, 0 таймаутов"),
     ]
     for i, (label, value, note) in enumerate(stats):
         sy = 262 + i * 84
         body.append(rect(px, sy, pw, 74, fill="#FFFFFF", stroke="#E1E8F1", rx=14, sw=1.2))
-        body.append(text(px + 18, sy + 24, label, size=14.2, fill=MUTED))
-        body.append(text(px + 18, sy + 47, value, size=18.5, fill=INK, weight=700))
-        body.append(text(px + pw - 18, sy + 47, note, size=13.2, fill=FAINT, anchor="end"))
+        body.append(text(px + 18, sy + 24, label, size=13.8, fill=MUTED))
+        body.append(text(px + 18, sy + 49, value, size=17.5, fill=INK, weight=700))
+        body.append(text(px + pw - 18, sy + 49, note, size=12.6, fill=FAINT, anchor="end"))
 
     body.append(
         text(
             48,
             716,
-            "Итог: 10 PDF processed, 2 скана определены (scanned_needs_ocr), 2 ошибки — таймаут kz_03 и Decimal-парсинг int_09. Полный 50-PDF прогон после v4 не перезапускался.",
-            size=14.2,
+            "S1/S2 — dev-наборы; Blind S3 (N=22) и Blind S4 (N=21, 0 пересечений SHA-256) выполнены в изолированных git worktree под lockbox-протоколом.",
+            size=13.8,
             fill=FAINT,
         )
     )
@@ -868,105 +656,93 @@ def build_ood_chart() -> None:
 def build_quality_dashboard() -> None:
     W, H = 1320, 780
     body: list[str] = [rect(0, 0, W, H, fill="#F8FAFD", stroke=LINE, rx=24, sw=1.4)]
-    body.append(text(48, 54, "Качество кода и тестов", size=30, fill=INK, weight=700))
+    body.append(text(48, 54, "Phase 7 Hybrid RAG и качество инженерии", size=30, fill=INK, weight=700))
     body.append(
         text(
             48,
             84,
-            "pytest: 27 passed  ·  Ruff: all checks passed  ·  GitHub Actions CI: Ubuntu, Python 3.12, uv",
-            size=16.2,
+            "v1.0.1-hygiene-core  ·  CI: 99 passed, 4 skipped (71% total / core 90–100%)  ·  Local: 102 passed, 1 skipped",
+            size=15.8,
             fill=MUTED,
         )
     )
 
-    # left coverage panel
-    lx, ly, lw, lh = 48, 116, 330, 624
+    # left RAG panel
+    lx, ly, lw, lh = 48, 116, 420, 616
     body.append(rect(lx, ly, lw, lh, fill="#FFFFFF", stroke="#E1E8F1", rx=20, sw=1.2))
-    cx, cy, r, sw_ = lx + lw / 2, ly + 174, 92, 22
-    circumference = 2 * math.pi * r
-    coverage = 0.9123
-    body.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#E8EEF5" stroke-width="{sw_}"/>')
-    body.append(
-        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{TEAL}" stroke-width="{sw_}" '
-        f'stroke-linecap="round" stroke-dasharray="{circumference * coverage:.1f} {circumference:.1f}" '
-        f'transform="rotate(-90 {cx} {cy})"/>'
-    )
-    body.append(text(cx, cy + 9, "91%", size=48, fill=INK, weight=700, anchor="middle"))
-    body.append(text(cx, cy + 34, "покрытие", size=16, fill=MUTED, anchor="middle"))
-    body.append(text(cx, cy + 128, "874 из 958 statements", size=16, fill=TEXT, weight=600, anchor="middle"))
-    body.append(text(cx, cy + 152, "84 строки не покрыты", size=14.5, fill=FAINT, anchor="middle"))
+    body.append(text(lx + 26, ly + 42, "Phase 7 · Hybrid RAG (RU + KK)", size=20, fill=INK, weight=700))
+    body.append(text(lx + 26, ly + 66, "3 реальных договора · 52 стр. · 234 чанка", size=13.8, fill=MUTED))
 
-    tiles = [
-        ("27", "тестов"),
-        ("0", "падений"),
-        ("12", "модулей"),
-        ("84", "miss"),
+    rag_metrics = [
+        ("BM25 Lexical Recall@5", 91.7, "11/12", "#3B82F6"),
+        ("Vector bge-m3 Recall@5", 100.0, "12/12", TEAL),
+        ("Hybrid RRF Recall@5", 100.0, "12/12", TEAL_DARK),
+        ("Citation Grounding", 100.0, "12/12", TEAL),
+        ("Answer Fact Hit (RU+KK)", 100.0, "12/12", TEAL),
+        ("Unanswerable Refusal", 100.0, "4/4", VIOLET),
     ]
-    tx0, ty0, tw, th, tg = lx + 20, ly + 376, 140, 86, 10
-    for i, (num, label) in enumerate(tiles):
-        tx = tx0 + (i % 2) * (tw + tg)
-        ty = ty0 + (i // 2) * (th + tg)
-        body.append(rect(tx, ty, tw, th, fill="#F6F9FC", stroke="#E5ECF4", rx=14, sw=1))
-        body.append(text(tx + tw / 2, ty + 42, num, size=29, fill=INK, weight=700, anchor="middle"))
-        body.append(text(tx + tw / 2, ty + 67, label, size=14.5, fill=MUTED, anchor="middle"))
-    body.append(text(lx + lw / 2, ly + 596, "coverage.py · pytest --cov", size=13.5, fill=FAINT, anchor="middle", family=MONO))
+    for i, (label, pct, ratio, color) in enumerate(rag_metrics):
+        yy = ly + 104 + i * 56
+        body.append(text(lx + 26, yy, label, size=14.5, fill=TEXT, weight=600))
+        body.append(text(lx + lw - 26, yy, f"{pct:.0f}% ({ratio})", size=14.5, fill=color, weight=700, anchor="end"))
+        body.append(rect(lx + 26, yy + 10, lw - 52, 16, fill="#E9EEF5", rx=8))
+        body.append(rect(lx + 26, yy + 10, (lw - 52) * pct / 100, 16, fill=color, rx=8))
 
-    # right module panel
-    rx0, ry0, rw, rh = 400, 116, 872, 624
+    body.append(rect(lx + 24, ly + 458, lw - 48, 66, fill=TEAL_SOFT, stroke="#B9E5DD", rx=13, sw=1.1))
+    body.append(text(lx + 42, ly + 485, "0 MiB утечка VRAM (keep_alive=0)", size=15.5, fill=TEAL_DARK, weight=700))
+    body.append(text(lx + 42, ly + 508, "3849 MiB старт → 3849 после bge-m3 → 852 end", size=13, fill=TEXT))
+
+    body.append(rect(lx + 24, ly + 536, lw - 48, 56, fill="#F6F9FC", stroke="#E5ECF4", rx=12, sw=1))
+    body.append(text(lx + 42, ly + 561, "Latency avg 19.01 s · p95 26.18 s", size=14.5, fill=INK, weight=700))
+    body.append(text(lx + 42, ly + 581, "PII маскируется до эмбеддингов · dim=1024", size=12.6, fill=MUTED))
+
+    # right engineering panel
+    rx0, ry0, rw, rh = 492, 116, 780, 616
     body.append(rect(rx0, ry0, rw, rh, fill="#FFFFFF", stroke="#E1E8F1", rx=20, sw=1.2))
+    body.append(text(rx0 + 28, ry0 + 42, "Покрытие ключевых модулей (CI --isolated)", size=20, fill=INK, weight=700))
+    body.append(text(rx0 + 28, ry0 + 66, "4 603 statements всего · 5 миграций Alembic · 14 тестовых файлов · Ruff clean", size=13.5, fill=MUTED))
+
     modules = [
-        ("config.py", 100),
-        ("guardrails.py", 100),
-        ("kz_rules.py", 100),
-        ("parser.py", 100),
-        ("pii.py", 100),
-        ("schemas.py", 100),
-        ("validator.py", 99),
-        ("pipeline.py", 98),
-        ("extractor.py", 96),
-        ("dataset.py", 91),
-        ("eval_ood.py", 82),
-        ("evals.py", 79),
+        ("guardrails / kz_rules / pii", 100),
+        ("extractor.py", 98),
+        ("schemas.py", 97),
+        ("validator.py", 94),
+        ("parser.py", 92),
+        ("windowing.py", 91),
+        ("pipeline.py", 90),
+        ("evidence.py", 89),
+        ("reconciler.py", 87),
+        ("rag/retriever.py", 86),
+        ("router.py", 85),
     ]
-    label_x, bar_x, bar_w, val_x = rx0 + 28, rx0 + 198, 590, rx0 + rw - 26
-    top_y, row_h, bar_h = 166, 40, 18
+    label_x, bar_x, bar_w, val_x = rx0 + 28, rx0 + 282, 404, rx0 + rw - 28
+    top_y, row_h, bar_h = ry0 + 96, 38, 18
     for i, (name, value) in enumerate(modules):
         yy = top_y + i * row_h
-        if value == 100:
-            color = TEAL
-        elif value >= 90:
-            color = "#2E86DE"
-        else:
-            color = "#E39A1A"
-        body.append(text(label_x, yy + 14, name, size=16, fill=TEXT, family=MONO))
+        color = TEAL if value >= 95 else ("#2E86DE" if value >= 90 else "#E39A1A")
+        body.append(text(label_x, yy + 14, name, size=14.8, fill=TEXT, family=MONO))
         body.append(rect(bar_x, yy, bar_w, bar_h, fill="#E9EEF5", rx=bar_h / 2))
         body.append(rect(bar_x, yy, bar_w * value / 100, bar_h, fill=color, rx=bar_h / 2))
-        body.append(text(val_x, yy + 15, f"{value}%", size=16.5, fill=color, weight=700, anchor="end"))
+        body.append(text(val_x, yy + 14, f"{value}%", size=15.5, fill=color, weight=700, anchor="end"))
 
-    body.append(line(rx0 + 28, ry0 + rh - 86, rx0 + rw - 28, ry0 + rh - 86, stroke="#E8EEF5", sw=1.2))
-    body.append(
-        text(
-            rx0 + 28,
-            ry0 + rh - 54,
-            "100% — config, guardrails, kz_rules, parser, pii, schemas  ·  90–99% — validator, pipeline, extractor, dataset",
-            size=13.5,
-            fill=MUTED,
-        )
-    )
-    body.append(
-        text(
-            rx0 + 28,
-            ry0 + rh - 30,
-            "Ниже 90% — CLI-раннеры evals.py (79%) и eval_ood.py (82%); это не влияет на точность, но снижает общее покрытие.",
-            size=13.5,
-            fill=MUTED,
-        )
-    )
+    tiles = [
+        ("99 / 102", "tests passed"),
+        ("5", "Alembic migr."),
+        ("39", "git commits"),
+        ("71%", "total cov.*"),
+    ]
+    tx0, ty0, tw, th, tg = rx0 + 28, ry0 + 528, 172, 66, 12
+    for i, (num, label) in enumerate(tiles):
+        tx = tx0 + i * (tw + tg)
+        body.append(rect(tx, ty0, tw, th, fill="#F6F9FC", stroke="#E5ECF4", rx=12, sw=1))
+        body.append(text(tx + tw / 2, ty0 + 32, num, size=22, fill=INK, weight=700, anchor="middle"))
+        body.append(text(tx + tw / 2, ty0 + 53, label, size=12.8, fill=MUTED, anchor="middle"))
+
     body.append(
         text(
             48,
-            766,
-            "Замер: 22.12.2026, коммит b8e8d44. Покрытие — инструментальная метрика, а не оценка качества извлечения.",
+            760,
+            "* Общее покрытие 71% в CI-режиме без optional-зависимостей (ui/app.py 0%, roi_ocr.py 0%, live PG16 repository). Ядро: 90–100%.",
             size=13.5,
             fill=FAINT,
         )

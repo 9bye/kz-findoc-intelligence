@@ -62,9 +62,9 @@ SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("s05", "05. Комплаенс и безопасность", "комплаенс и безопасность"),
     ("s06", "06. Приватность: local vs cloud", "приватность: local vs cloud"),
     ("s07", "07. Методика и дизайн evals", "методика и дизайн evals"),
-    ("s08", "08. Результаты Golden Set", "результаты golden set"),
-    ("s09", "09. OOD-стресс-тест", "ood-стресс-тест: 14 реальных"),
-    ("s10", "10. Качество инженерии", "качество инженерии"),
+    ("s08", "08. Golden Set и бенчмарк моделей", "golden set и бенчмарк моделей"),
+    ("s09", "09. Реальные OOD и слепые тесты", "реальные ood и слепые тесты"),
+    ("s10", "10. Hybrid RAG и качество инженерии", "hybrid rag и качество инженерии"),
     ("s11", "11. Ограничения и риски", "ограничения и риски"),
     ("s12", "12. Роадмап", "роадмап"),
     ("s13", "13. Запуск и воспроизводимость", "запуск и воспроизводимость"),
@@ -172,7 +172,7 @@ def make_overlay(width: float, height: float, page_no: int, total: int, regular:
     c.drawString(left, text_y, "Automated Invoice & Contract Intelligence Engine  ·  Технический обзор проекта")
     c.setFont(regular, 6.2)
     c.drawCentredString(
-        width / 2, text_y, "phase2-extraction-evals  ·  commit b8e8d44  ·  22.12.2026"
+        width / 2, text_y, "v1.0.1-hygiene-core  ·  commit 69afc26  ·  28.12.2026"
     )
     c.setFont(bold, 6.9)
     c.drawRightString(right, text_y, f"стр. {page_no} из {total}")
@@ -205,12 +205,12 @@ def build_pdf(raw_pdf: Path, output_pdf: Path, page_numbers: dict[str, int]) -> 
             "/Title": "Automated Invoice & Contract Intelligence Engine — технический обзор проекта",
             "/Author": "Rauan Togyzbai",
             "/Subject": (
-                "Архитектура, комплаенс, evals и роадмап проекта для Kazakhstan FinTech; "
-                "срез phase2-extraction-evals, коммит b8e8d44"
+                "Архитектура, комплаенс, Blind S3/S4 evals, GPU OCR, pgvector Hybrid RAG и роадмап; "
+                "срез v1.0.1-hygiene-core (Phases 0-7), коммит 69afc26"
             ),
             "/Keywords": (
-                "invoice intelligence, Kazakhstan FinTech, LLM extraction, Pydantic, "
-                "BIN/IIN, IBAN, VAT, evals, OOD, prompt injection, PII masking"
+                "invoice intelligence, Kazakhstan FinTech, LLM extraction, Qwen3-4B, bge-m3, "
+                "pgvector Hybrid RAG, DirectML OCR, Pydantic, BIN/IIN, IBAN, VAT, evals, OOD"
             ),
             "/Creator": "docs/report-src/render_report.py (HTML/CSS + headless Chrome + pypdf)",
         }
