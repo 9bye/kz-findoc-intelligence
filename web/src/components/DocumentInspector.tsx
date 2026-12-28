@@ -5,7 +5,6 @@ import {
   AlertCircle,
   CheckCircle2,
   CornerDownLeft,
-  RotateCw,
   ShieldAlert,
 } from "lucide-react";
 import {
@@ -66,7 +65,6 @@ export function DocumentInspector({
   activeTab,
   onTabChange,
   onUpdated,
-  onRetryDemo,
   onRequestUpload,
   retryBusy,
 }: {
@@ -74,7 +72,6 @@ export function DocumentInspector({
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   onUpdated: (updated: DocumentDetail) => void;
-  onRetryDemo: () => void;
   onRequestUpload: () => void;
   retryBusy: boolean;
 }) {
@@ -119,7 +116,6 @@ export function DocumentInspector({
       ? Object.entries(doc.evidence as Record<string, Record<string, unknown>>)
       : [];
 
-  const isDemoDoc = doc.filename.startsWith("demo_");
   const needsRetry = doc.status === "failed" || doc.status === "processing";
 
   async function handleReviewSubmit(e: React.FormEvent) {
@@ -263,26 +259,14 @@ export function DocumentInspector({
                       "The upstream Gemini API call timed out or returned 503. Retry to re-run extraction with automatic fallback models."}
                   </p>
                 </div>
-                {isDemoDoc ? (
-                  <button
-                    type="button"
-                    onClick={onRetryDemo}
-                    disabled={retryBusy}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>{retryBusy ? "Retrying…" : "Retry demo samples"}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onRequestUpload}
-                    disabled={retryBusy}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
-                  >
-                    Upload PDF to retry
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onRequestUpload}
+                  disabled={retryBusy}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:opacity-55"
+                >
+                  Upload PDF to retry
+                </button>
               </section>
             )}
 

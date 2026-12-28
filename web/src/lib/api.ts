@@ -119,17 +119,6 @@ export interface ContractQAResponse {
   grounding_verified: boolean;
 }
 
-export interface SeedDemoResponse {
-  seeded: Array<{
-    filename: string;
-    scenario: string;
-    document_id: string;
-    status: string;
-    idempotent_replay: boolean;
-  }>;
-  total: number;
-}
-
 const API_BASE = "/api";
 
 async function parseJson<T>(res: Response): Promise<T> {
@@ -148,34 +137,44 @@ async function parseJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function getHealth(): Promise<HealthResponse> {
-  const res = await fetch(`${API_BASE}/health`, { cache: "no-store" });
+export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const res = await fetch(`${API_BASE}/health`, { cache: "no-store", signal });
   return parseJson<HealthResponse>(res);
 }
 
-export async function getMetricsSummary(): Promise<MetricsSummary> {
-  const res = await fetch(`${API_BASE}/metrics/summary`, { cache: "no-store" });
+export async function getMetricsSummary(signal?: AbortSignal): Promise<MetricsSummary> {
+  const res = await fetch(`${API_BASE}/metrics/summary`, { cache: "no-store", signal });
   return parseJson<MetricsSummary>(res);
 }
 
-export async function listDocuments(filters?: {
-  status?: string;
-  document_type?: string;
-  review_status?: string;
-  limit?: number;
-}): Promise<DocumentListResponse> {
+export async function listDocuments(
+  filters?: {
+    status?: string;
+    document_type?: string;
+    review_status?: string;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<DocumentListResponse> {
   const params = new URLSearchParams();
   params.set("limit", String(filters?.limit ?? 50));
   if (filters?.status) params.set("status", filters.status);
   if (filters?.document_type) params.set("document_type", filters.document_type);
   if (filters?.review_status) params.set("review_status", filters.review_status);
-  const res = await fetch(`${API_BASE}/documents?${params.toString()}`, { cache: "no-store" });
+  const res = await fetch(`${API_BASE}/documents?${params.toString()}`, {
+    cache: "no-store",
+    signal,
+  });
   return parseJson<DocumentListResponse>(res);
 }
 
-export async function getDocumentDetail(documentId: string): Promise<DocumentDetail> {
+export async function getDocumentDetail(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<DocumentDetail> {
   const res = await fetch(`${API_BASE}/documents/${encodeURIComponent(documentId)}`, {
     cache: "no-store",
+    signal,
   });
   return parseJson<DocumentDetail>(res);
 }
@@ -192,11 +191,6 @@ export async function uploadPdfDocument(file: File): Promise<{
     body: form,
   });
   return parseJson(res);
-}
-
-export async function seedDemoDocuments(): Promise<SeedDemoResponse> {
-  const res = await fetch(`${API_BASE}/demo/seed`, { method: "POST" });
-  return parseJson<SeedDemoResponse>(res);
 }
 
 export async function submitReview(
