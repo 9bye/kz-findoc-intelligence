@@ -5,13 +5,14 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from invoice_intelligence import __version__
 from invoice_intelligence.db.models import (
     DocumentChunkRecord,
     DocumentRecord,
@@ -374,7 +375,7 @@ class DocumentRepository:
                         estimated_cost_usd=result.extraction.estimated_cost_usd,
                         attempts=result.extraction.attempts,
                         run_version=next_version,
-                        pipeline_version="0.8.1",
+                        pipeline_version=__version__,
                         is_current=True,
                         extracted_json=inv_dump,
                         evidence_json=evidence_dump,
@@ -418,7 +419,7 @@ class DocumentRepository:
                         estimated_cost_usd=result.contract_extraction.estimated_cost_usd,
                         attempts=result.contract_extraction.attempts,
                         run_version=next_version,
-                        pipeline_version="0.8.1",
+                        pipeline_version=__version__,
                         is_current=True,
                         extracted_json=ext_dump,
                         evidence_json=evidence_dump,
@@ -516,64 +517,130 @@ class DocumentRepository:
         await session.commit()
         return await self.get_by_id(session, doc_id)
 
-    async def get_metrics_summary(self, session: AsyncSession) -> dict[str, Any]:
-        """Compute portable operational and quality metrics across all stored documents."""
-        stmt = select(DocumentRecord).options(
-            selectinload(DocumentRecord.validation),
-            selectinload(DocumentRecord.extraction_runs),
+    async def find_business_duplicate_invoice(
+        self,
+        session: AsyncSession,
+        *,
+        exclude_doc_id: str,
+        supplier_bin_iin: str | None,
+        invoice_number: str | None,
+        invoice_date: date | None,
+    ) -> DocumentRecord | None:
+        """Return another processed document matching (supplier BIN, number, date)."""
+        if not supplier_bin_iin or not invoice_number or invoice_date is None:
+            return None
+        stmt = (
+            select(DocumentRecord)
+            .where(
+                DocumentRecord.id != exclude_doc_id,
+                DocumentRecord.status == "processed",
+                DocumentRecord.supplier_bin_iin == supplier_bin_iin,
+                DocumentRecord.invoice_number == invoice_number,
+                DocumentRecord.invoice_date == invoice_date,
+            )
+            .limit(1)
         )
-        records = list((await session.execute(stmt)).scalars().all())
+        return (await session.execute(stmt)).scalar_one_or_none()
 
-        by_status: dict[str, int] = {}
-        by_document_type: dict[str, int] = {}
-        by_review_status: dict[str, int] = {}
-        by_human_decision: dict[str, int] = {}
-
-        processed_count = 0
-        auto_accepted_count = 0
-        validated_count = 0
-        valid_count = 0
-        ocr_applied_count = 0
-        human_reviewed_count = 0
-
-        llm_latencies: list[float] = []
-        ocr_latencies: list[float] = []
-        total_cost = 0.0
-
-        for rec in records:
-            by_status[rec.status] = by_status.get(rec.status, 0) + 1
-            if rec.document_type:
-                by_document_type[rec.document_type] = (
-                    by_document_type.get(rec.document_type, 0) + 1
+    async def get_metrics_summary(self, session: AsyncSession) -> dict[str, Any]:
+        """Compute operational and quality metrics using SQL aggregates."""
+        doc_totals = (
+            await session.execute(
+                select(
+                    func.count(DocumentRecord.id),
+                    func.coalesce(
+                        func.sum(case((DocumentRecord.status == "processed", 1), else_=0)), 0
+                    ),
+                    func.coalesce(
+                        func.sum(
+                            case((DocumentRecord.review_status == "auto_accepted", 1), else_=0)
+                        ),
+                        0,
+                    ),
+                    func.coalesce(
+                        func.sum(case((DocumentRecord.ocr_applied.is_(True), 1), else_=0)), 0
+                    ),
+                    func.coalesce(
+                        func.sum(
+                            case((DocumentRecord.human_review_decision.is_not(None), 1), else_=0)
+                        ),
+                        0,
+                    ),
                 )
-            if rec.review_status:
-                by_review_status[rec.review_status] = (
-                    by_review_status.get(rec.review_status, 0) + 1
+            )
+        ).one()
+        total_documents = int(doc_totals[0] or 0)
+        processed_count = int(doc_totals[1] or 0)
+        auto_accepted_count = int(doc_totals[2] or 0)
+        ocr_applied_count = int(doc_totals[3] or 0)
+        human_reviewed_count = int(doc_totals[4] or 0)
+
+        status_rows = (
+            await session.execute(
+                select(DocumentRecord.status, func.count(DocumentRecord.id)).group_by(
+                    DocumentRecord.status
                 )
-            if rec.human_review_decision:
-                by_human_decision[rec.human_review_decision] = (
-                    by_human_decision.get(rec.human_review_decision, 0) + 1
+            )
+        ).all()
+        by_status = {str(k): int(v) for k, v in status_rows if k is not None}
+
+        type_rows = (
+            await session.execute(
+                select(DocumentRecord.document_type, func.count(DocumentRecord.id))
+                .where(DocumentRecord.document_type.is_not(None))
+                .group_by(DocumentRecord.document_type)
+            )
+        ).all()
+        by_document_type = {str(k): int(v) for k, v in type_rows if k is not None}
+
+        review_rows = (
+            await session.execute(
+                select(DocumentRecord.review_status, func.count(DocumentRecord.id))
+                .where(DocumentRecord.review_status.is_not(None))
+                .group_by(DocumentRecord.review_status)
+            )
+        ).all()
+        by_review_status = {str(k): int(v) for k, v in review_rows if k is not None}
+
+        decision_rows = (
+            await session.execute(
+                select(DocumentRecord.human_review_decision, func.count(DocumentRecord.id))
+                .where(DocumentRecord.human_review_decision.is_not(None))
+                .group_by(DocumentRecord.human_review_decision)
+            )
+        ).all()
+        by_human_decision = {str(k): int(v) for k, v in decision_rows if k is not None}
+
+        val_totals = (
+            await session.execute(
+                select(
+                    func.count(ValidationRecord.id),
+                    func.coalesce(
+                        func.sum(case((ValidationRecord.is_valid.is_(True), 1), else_=0)), 0
+                    ),
                 )
-                human_reviewed_count += 1
+            )
+        ).one()
+        validated_count = int(val_totals[0] or 0)
+        valid_count = int(val_totals[1] or 0)
 
-            if rec.status == "processed":
-                processed_count += 1
-            if rec.review_status == "auto_accepted":
-                auto_accepted_count += 1
-            if rec.ocr_applied:
-                ocr_applied_count += 1
+        total_cost_raw = (
+            await session.execute(
+                select(func.coalesce(func.sum(ExtractionRunRecord.estimated_cost_usd), 0.0))
+            )
+        ).scalar_one()
+        total_cost = float(total_cost_raw or 0.0)
 
-            if rec.validation is not None:
-                validated_count += 1
-                if rec.validation.is_valid:
-                    valid_count += 1
-
-            for run in rec.extraction_runs:
-                total_cost += float(run.estimated_cost_usd or 0.0)
-                if run.is_current:
-                    llm_latencies.append(float(run.latency_ms))
-                    if run.ocr_latency_ms is not None:
-                        ocr_latencies.append(float(run.ocr_latency_ms))
+        lat_row = (
+            await session.execute(
+                select(
+                    func.avg(ExtractionRunRecord.latency_ms),
+                    func.avg(ExtractionRunRecord.ocr_latency_ms),
+                ).where(ExtractionRunRecord.is_current.is_(True))
+            )
+        ).one()
+        avg_llm_latency_ms = round(float(lat_row[0]), 2) if lat_row[0] is not None else None
+        avg_ocr_latency_ms = round(float(lat_row[1]), 2) if lat_row[1] is not None else None
 
         auto_accept_rate = (
             round(auto_accepted_count / processed_count, 4) if processed_count > 0 else 0.0
@@ -581,15 +648,9 @@ class DocumentRepository:
         validation_pass_rate = (
             round(valid_count / validated_count, 4) if validated_count > 0 else None
         )
-        avg_llm_latency_ms = (
-            round(sum(llm_latencies) / len(llm_latencies), 2) if llm_latencies else None
-        )
-        avg_ocr_latency_ms = (
-            round(sum(ocr_latencies) / len(ocr_latencies), 2) if ocr_latencies else None
-        )
 
         return {
-            "total_documents": len(records),
+            "total_documents": total_documents,
             "by_status": by_status,
             "by_document_type": by_document_type,
             "by_review_status": by_review_status,

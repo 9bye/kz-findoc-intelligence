@@ -523,4 +523,38 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       expect(screen.getAllByText("Нужна проверка").length).toBeGreaterThanOrEqual(1);
     });
   });
+
+  it("explains VAT_RATE_DATE_MISMATCH warning in Russian", () => {
+    render(
+      <DocumentInspector
+        doc={makeDetail({
+          validation_summary: {
+            is_valid: false,
+            discrepancy_count: 1,
+            human_readable: "INVALID",
+            discrepancies: [
+              {
+                code: "VAT_RATE_DATE_MISMATCH",
+                severity: "warning",
+                field: "vat_mode",
+                message: "Legacy VAT mode 'standard_12' used on or after 2026-01-01",
+                expected: "standard_16 / included_16",
+                actual: "standard_12",
+              },
+            ],
+          },
+        })}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+        locale="ru"
+      />,
+    );
+
+    expect(
+      screen.getByText("Ставка НДС может не соответствовать дате документа"),
+    ).toBeInTheDocument();
+  });
 });

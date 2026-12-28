@@ -113,7 +113,7 @@ def _build_invoice(
     supplier_iban = generate_valid_kz_iban(rng)
     buyer_iban = generate_valid_kz_iban(rng)
 
-    invoice_date = date(2026, 1, 1) + timedelta(days=rng.randint(0, 320))
+    invoice_date = date(2026, 1, 10) + timedelta(days=rng.randint(0, 310))
     delivery_date = invoice_date - timedelta(days=rng.randint(0, 5))
     due_date = invoice_date + timedelta(days=rng.randint(7, 30))
 
@@ -127,10 +127,10 @@ def _build_invoice(
         )
 
     subtotal = _q2(sum((i.line_total for i in items), Decimal("0.00")))
-    vat_mode: VatMode = rng.choice(["standard_12", "standard_12", "zero_0", "exempt"])
+    vat_mode: VatMode = rng.choice(["standard_16", "standard_16", "zero_0", "exempt"])
     if scenario == "vat_mismatch":
-        vat_mode = "standard_12"
-    vat_amount = _q2(subtotal * Decimal("0.12")) if vat_mode == "standard_12" else Decimal("0.00")
+        vat_mode = "standard_16"
+    vat_amount = _q2(subtotal * Decimal("0.16")) if vat_mode == "standard_16" else Decimal("0.00")
     total_amount = _q2(subtotal + vat_amount)
 
     expected_discrepancies: list[str] = []
@@ -255,6 +255,7 @@ def _render_invoice_pdf(
     y -= 7 * mm
 
     vat_label = {
+        "standard_16": "НДС (16%)",
         "standard_12": "НДС (12%)",
         "zero_0": "НДС (0%)",
         "exempt": "Без НДС",

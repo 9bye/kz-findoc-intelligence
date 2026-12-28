@@ -62,6 +62,14 @@ _ALNUM_KZ = r"A-Za-z0-9А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ"
 _MATH_ERROR_CODES = frozenset(
     {"LINE_ITEM_MATH", "SUBTOTAL_MISMATCH", "TOTAL_MISMATCH", "VAT_MISMATCH"}
 )
+_SUPPLIER_ANCHOR_RE = re.compile(
+    r"\b(?:поставщик|жеткізуші|supplier|исполнитель|продавец|бенефициар)\b",
+    re.I,
+)
+_BUYER_ANCHOR_RE = re.compile(
+    r"\b(?:покупатель|сатып\s+алушы|buyer|заказчик|клиент|плательщик)\b",
+    re.I,
+)
 
 
 class FieldEvidence(BaseModel):
@@ -161,7 +169,97 @@ def _build_field_pattern(field_name: str, value: Any) -> re.Pattern[str] | None:
             if part
         )
         return re.compile(rf"(?<![{_ALNUM_KZ}]){pat}(?![{_ALNUM_KZ}])", re.I)
+    if field_name in ("supplier.bin_iin", "buyer.bin_iin"):
+        digits = re.sub(r"\D+", "", str(value))
+        if len(digits) == 12:
+            return re.compile(
+                rf"(?<!\d)(?:{digits[:6]}[\s\-]?{digits[6:]}"
+                rf"|{digits[:3]}[\s\-]?{digits[3:6]}[\s\-]?{digits[6:9]}[\s\-]?{digits[9:]})(?!\d)"
+            )
+        return re.compile(re.escape(str(value).strip()), re.I)
+    if field_name in ("supplier.iban", "buyer.iban"):
+        compact = re.sub(r"[\s\-]+", "", str(value)).upper()
+        if len(compact) == 20 and compact.startswith("KZ"):
+            return re.compile(
+                rf"\b{re.escape(compact[:4])}[\s\-]?{re.escape(compact[4:8])}"
+                rf"[\s\-]?{re.escape(compact[8:12])}[\s\-]?{re.escape(compact[12:16])}"
+                rf"[\s\-]?{re.escape(compact[16:])}\b",
+                re.I,
+            )
+        return re.compile(re.escape(compact), re.I)
     return re.compile(re.escape(str(value).strip()), re.I)
+
+
+def _nearest_role_before(pos: int, anchors: list[tuple[int, str]]) -> str | None:
+    role: str | None = None
+    for a_pos, a_role in anchors:
+        if a_pos <= pos:
+            role = a_role
+        else:
+            break
+    return role
+
+
+def _detect_counterparty_role_conflicts(
+    parsed: ParsedDocument,
+    *,
+    supplier_bin: str | None,
+    buyer_bin: str | None,
+    supplier_iban: str | None,
+    buyer_iban: str | None,
+) -> dict[str, list[str]]:
+    conflicts: dict[str, list[str]] = {}
+
+    def _flag(field: str, reason: str) -> None:
+        conflicts.setdefault(field, []).append(reason)
+
+    sup_bin_norm = re.sub(r"\D+", "", supplier_bin or "")
+    buy_bin_norm = re.sub(r"\D+", "", buyer_bin or "")
+    if sup_bin_norm and buy_bin_norm and sup_bin_norm == buy_bin_norm:
+        _flag("supplier.bin_iin", "identical_counterparty_bins")
+        _flag("buyer.bin_iin", "identical_counterparty_bins")
+
+    sup_iban_norm = re.sub(r"[^A-Za-z0-9]+", "", supplier_iban or "").upper()
+    buy_iban_norm = re.sub(r"[^A-Za-z0-9]+", "", buyer_iban or "").upper()
+    if sup_iban_norm and buy_iban_norm and sup_iban_norm == buy_iban_norm:
+        _flag("supplier.iban", "identical_counterparty_ibans")
+        _flag("buyer.iban", "identical_counterparty_ibans")
+
+    text = parsed.text or ""
+    sup_anchors = [(m.start(), "supplier") for m in _SUPPLIER_ANCHOR_RE.finditer(text)]
+    buy_anchors = [(m.start(), "buyer") for m in _BUYER_ANCHOR_RE.finditer(text)]
+    if not sup_anchors or not buy_anchors:
+        return conflicts
+
+    anchors = sorted([*sup_anchors, *buy_anchors], key=lambda item: item[0])
+
+    pairs = (
+        ("supplier.bin_iin", "buyer.bin_iin", supplier_bin, buyer_bin, sup_bin_norm, buy_bin_norm),
+        ("supplier.iban", "buyer.iban", supplier_iban, buyer_iban, sup_iban_norm, buy_iban_norm),
+    )
+    for sup_field, buy_field, sup_val, buy_val, sup_norm, buy_norm in pairs:
+        if not sup_norm or not buy_norm or sup_norm == buy_norm:
+            continue
+        sup_pat = _build_field_pattern(sup_field, sup_val)
+        buy_pat = _build_field_pattern(buy_field, buy_val)
+        if sup_pat is None or buy_pat is None:
+            continue
+        sup_roles = [
+            r for m in sup_pat.finditer(text) if (r := _nearest_role_before(m.start(), anchors))
+        ]
+        buy_roles = [
+            r for m in buy_pat.finditer(text) if (r := _nearest_role_before(m.start(), anchors))
+        ]
+        if (
+            sup_roles
+            and buy_roles
+            and all(r == "buyer" for r in sup_roles)
+            and all(r == "supplier" for r in buy_roles)
+        ):
+            _flag(sup_field, "counterparty_role_swapped")
+            _flag(buy_field, "counterparty_role_swapped")
+
+    return conflicts
 
 
 def _evaluate_field(
@@ -353,6 +451,13 @@ def build_invoice_evidence(
 ) -> tuple[dict[str, FieldEvidence], ReviewStatus]:
     """Build grounded FieldEvidence and document-level review_status for an Invoice."""
     error_fields = {d.field for d in validation.discrepancies if d.severity == "error"}
+    role_conflicts = _detect_counterparty_role_conflicts(
+        parsed,
+        supplier_bin=invoice.supplier.bin_iin,
+        buyer_bin=invoice.buyer.bin_iin,
+        supplier_iban=invoice.supplier.iban,
+        buyer_iban=invoice.buyer.iban,
+    )
     evidence: dict[str, FieldEvidence] = {
         "invoice_number": _evaluate_field(
             field_name="invoice_number",
@@ -399,9 +504,36 @@ def build_invoice_evidence(
             value=invoice.supplier.bin_iin,
             parsed=parsed,
             error_fields=error_fields,
-            conflicts={},
+            conflicts=role_conflicts,
             method="llm",
             is_optional_null=(invoice.currency != "KZT"),
+        ),
+        "supplier.iban": _evaluate_field(
+            field_name="supplier.iban",
+            value=invoice.supplier.iban,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=role_conflicts,
+            method="llm",
+            is_optional_null=(invoice.supplier.iban is None),
+        ),
+        "buyer.bin_iin": _evaluate_field(
+            field_name="buyer.bin_iin",
+            value=invoice.buyer.bin_iin,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=role_conflicts,
+            method="llm",
+            is_optional_null=(invoice.currency != "KZT"),
+        ),
+        "buyer.iban": _evaluate_field(
+            field_name="buyer.iban",
+            value=invoice.buyer.iban,
+            parsed=parsed,
+            error_fields=error_fields,
+            conflicts=role_conflicts,
+            method="llm",
+            is_optional_null=(invoice.buyer.iban is None),
         ),
     }
     has_math_error = any(
@@ -416,7 +548,16 @@ def build_invoice_evidence(
             }
         )
 
-    critical = ("invoice_number", "invoice_date", "currency", "total_amount")
+    critical = (
+        "invoice_number",
+        "invoice_date",
+        "currency",
+        "total_amount",
+        "vat_amount",
+        "supplier.bin_iin",
+        "supplier.iban",
+        "buyer.bin_iin",
+    )
     doc_status = _aggregate_doc_review_status(validation, evidence, critical)
     if doc_status == "auto_accepted" and (window_truncated or bool(unread_scanned_pages)):
         doc_status = "needs_review"

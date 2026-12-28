@@ -1,5 +1,6 @@
 """Deterministic financial and Kazakhstan compliance validation engine."""
 
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
@@ -9,6 +10,69 @@ from invoice_intelligence.kz_rules import validate_kz_bin_iin, validate_kz_iban
 from invoice_intelligence.schemas import ContractActExtraction, Invoice
 
 _TWO_PLACES = Decimal("0.01")
+_KZ_TAX_REFORM_2026 = date(2026, 1, 1)
+_KZ_TAX_MED_2027 = date(2027, 1, 1)
+_NEW_2026_VAT_MODES = frozenset(
+    {
+        "standard_16",
+        "included_16",
+        "standard_10",
+        "included_10",
+        "standard_5",
+        "included_5",
+    }
+)
+_LEGACY_12_VAT_MODES = frozenset({"standard_12", "included_12"})
+_REDUCED_5_VAT_MODES = frozenset({"standard_5", "included_5"})
+
+
+def _check_vat_rate_for_date(
+    vat_mode: str | None,
+    doc_date: date | None,
+    currency: str | None,
+) -> "Discrepancy | None":
+    """Emit a warning when a KZT document's VAT rate conflicts with KZ Tax Code dates."""
+    if not vat_mode or doc_date is None:
+        return None
+    if currency is not None and currency != "KZT":
+        return None
+    if doc_date < _KZ_TAX_REFORM_2026 and vat_mode in _NEW_2026_VAT_MODES:
+        return Discrepancy(
+            code="VAT_RATE_DATE_MISMATCH",
+            severity="warning",
+            field="vat_mode",
+            message=(
+                f"VAT mode '{vat_mode}' took effect on 2026-01-01, "
+                f"after document date {doc_date}"
+            ),
+            expected="standard_12 / included_12 / zero_0 / exempt",
+            actual=vat_mode,
+        )
+    if doc_date >= _KZ_TAX_REFORM_2026 and vat_mode in _LEGACY_12_VAT_MODES:
+        return Discrepancy(
+            code="VAT_RATE_DATE_MISMATCH",
+            severity="warning",
+            field="vat_mode",
+            message=(
+                f"Legacy VAT mode '{vat_mode}' used on or after 2026-01-01 ({doc_date}); "
+                "verify transitional turnover date"
+            ),
+            expected="standard_16 / included_16 (or reduced 5% / 10%)",
+            actual=vat_mode,
+        )
+    if doc_date >= _KZ_TAX_MED_2027 and vat_mode in _REDUCED_5_VAT_MODES:
+        return Discrepancy(
+            code="VAT_RATE_DATE_MISMATCH",
+            severity="warning",
+            field="vat_mode",
+            message=(
+                f"Reduced VAT mode '{vat_mode}' applies to listed medicines/medical in 2026; "
+                f"verify 10% rate for {doc_date}"
+            ),
+            expected="standard_10 / included_10",
+            actual=vat_mode,
+        )
+    return None
 
 
 def _q2(value: Decimal) -> Decimal:
@@ -255,6 +319,14 @@ class InvoiceValidator:
                     )
                 )
 
+        vat_date_warning = _check_vat_rate_for_date(
+            invoice.vat_mode,
+            invoice.delivery_date or invoice.invoice_date,
+            invoice.currency,
+        )
+        if vat_date_warning is not None:
+            issues.append(vat_date_warning)
+
         if content_sha256 and seen_hashes is not None and content_sha256 in seen_hashes:
             issues.append(
                 Discrepancy(
@@ -384,6 +456,14 @@ class InvoiceValidator:
                         actual=buy_iban,
                     )
                 )
+
+        vat_date_warning = _check_vat_rate_for_date(
+            doc.vat_mode,
+            doc.document_date,
+            doc.currency,
+        )
+        if vat_date_warning is not None:
+            issues.append(vat_date_warning)
 
         if content_sha256 and seen_hashes is not None and content_sha256 in seen_hashes:
             issues.append(

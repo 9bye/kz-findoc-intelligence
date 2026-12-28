@@ -13,6 +13,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from invoice_intelligence import __version__
 from invoice_intelligence.api.app import create_app
 from invoice_intelligence.config import Settings
 from invoice_intelligence.extractor import LLMExtractor
@@ -206,7 +207,7 @@ async def test_hitl_review_api_lifecycle_filters_and_force_reprocess(tmp_path: P
                 assert body_edit["extracted"]["invoice_number"] == "INV-2026-0601"
                 assert Decimal(str(body_edit["extracted"]["total_amount"])) == Decimal("112000.00")
                 assert len(body_edit["extraction_runs"]) == 1
-                assert body_edit["extraction_runs"][0]["pipeline_version"] == "0.8.1"
+                assert body_edit["extraction_runs"][0]["pipeline_version"] == __version__
 
                 # Top-level summary reflects edited overrides
                 listed = await client.get(
