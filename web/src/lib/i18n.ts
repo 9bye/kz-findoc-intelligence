@@ -119,6 +119,7 @@ export interface UiMessages {
     uploadToRetry: string;
     allChecksPassed: string;
     allChecksPassedBody: string;
+    warningsFound: string;
     discrepanciesFound: string;
     issuesCount: (n: number) => string;
     fallbackDiscrepancyHint: string;
@@ -199,6 +200,8 @@ export interface UiMessages {
     statDocs: string;
     statAvgTime: string;
     statModel: string;
+    secUnit: string;
+    heroChips: string[];
     pipelineHeading: string;
     pipelineSubheading: string;
     pipelineStages: Array<{ num: string; title: string; desc: string }>;
@@ -388,6 +391,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       allChecksPassed: "Все проверки пройдены",
       allChecksPassedBody:
         "Арифметика, расчёт НДС, порядок дат и контрольные суммы БИН/IBAN Казахстана прошли без замечаний.",
+      warningsFound: "Проверка пройдена с предупреждениями",
       discrepanciesFound: "Обнаружены расхождения при проверке",
       issuesCount: ruPluralIssues,
       fallbackDiscrepancyHint:
@@ -490,6 +494,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       statDocs: "Документов",
       statAvgTime: "Среднее время",
       statModel: "Модель",
+      secUnit: "с",
+      heroChips: ["НДС 16% / 12% / 5% / 10%", "БИН mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"],
       pipelineHeading: "Как проходит каждый PDF",
       pipelineSubheading:
         "Пять последовательных этапов отделяют вероятностное извлечение от строгой финансовой проверки.",
@@ -722,6 +728,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       allChecksPassed: "Барлық тексерулер өтті",
       allChecksPassedBody:
         "Арифметика, ҚҚС есебі, күндер реті және Қазақстанның БСН/IBAN бақылау сандары сәтті тексерілді.",
+      warningsFound: "Ескертулермен өтті",
       discrepanciesFound: "Тексеру кезінде сәйкессіздіктер табылды",
       issuesCount: (n) => `${n} сәйкессіздік`,
       fallbackDiscrepancyHint:
@@ -824,6 +831,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       statDocs: "Құжаттар",
       statAvgTime: "Орташа уақыт",
       statModel: "Модель",
+      secUnit: "с",
+      heroChips: ["ҚҚС 16% / 12% / 5% / 10%", "БСН mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"],
       pipelineHeading: "Әрбір PDF қалай өтеді",
       pipelineSubheading:
         "Бес кезең ықтималдық шығаруды қатаң қаржылық тексеруден ажыратады.",
@@ -1057,6 +1066,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       allChecksPassed: "All compliance checks passed",
       allChecksPassedBody:
         "Arithmetic, VAT calculation, date order, and Kazakhstan BIN/IBAN checks all passed with no issues.",
+      warningsFound: "Passed with warnings",
       discrepanciesFound: "Discrepancies found during audit",
       issuesCount: (n) => `${n} ${n === 1 ? "issue" : "issues"}`,
       fallbackDiscrepancyHint:
@@ -1160,6 +1170,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       statDocs: "Documents",
       statAvgTime: "Avg latency",
       statModel: "Model",
+      secUnit: "s",
+      heroChips: ["VAT 16% / 12% / 5% / 10%", "BIN mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"],
       pipelineHeading: "How every PDF is processed",
       pipelineSubheading:
         "Five stages keep probabilistic extraction strictly separated from financial verification.",

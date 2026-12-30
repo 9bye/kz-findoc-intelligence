@@ -71,7 +71,9 @@ class ContractQAResponse(BaseModel):
     grounding_verified: bool
 
 
-_NUMBER_RE = re.compile(r"\d+(?:[\s\u00a0]\d{3})*(?:[.,]\d+)?")
+_NUMBER_RE = re.compile(
+    r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[\s\u00a0]\d{3})*(?:[.,]\d+)?"
+)
 _PERCENT_NUMBER_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _PAGE_REF_RE = re.compile(
     r"(?:стр\.?|страниц[аеы]|бет(?:і)?|page|p\.)\s*\d+",
@@ -84,7 +86,13 @@ def _normalize_ws(text: str) -> str:
 
 
 def _canonical_number(raw: str) -> str:
-    compact = raw.replace("\u00a0", "").replace(" ", "").replace(",", ".")
+    compact = raw.replace("\u00a0", "").replace(" ", "")
+    if "," in compact and "." in compact:
+        compact = compact.replace(",", "")
+    elif "," in compact and re.fullmatch(r"\d{1,3}(?:,\d{3})+", compact):
+        compact = compact.replace(",", "")
+    else:
+        compact = compact.replace(",", ".")
     try:
         dec = Decimal(compact).normalize()
         # Avoid scientific notation like 1.5E+6
@@ -168,14 +176,14 @@ def verify_citation(
     q_tokens = {
         tok
         for tok in tokenize_multilingual(norm_quote)
-        if len(tok) >= 2 or tok.isdigit()
+        if not tok.isdigit() and len(tok) >= 2
     }
     if not q_tokens:
-        return False
+        return bool(q_nums)
     c_tokens = {
         tok
         for tok in tokenize_multilingual(norm_chunk)
-        if len(tok) >= 2 or tok.isdigit()
+        if not tok.isdigit() and len(tok) >= 2
     }
     overlap = len(q_tokens & c_tokens) / len(q_tokens)
     return overlap >= min_overlap

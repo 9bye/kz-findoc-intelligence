@@ -206,11 +206,15 @@ export function DocumentInspector({
     doc.guardrail.is_safe === false ? explainGuardrail(doc.guardrail, locale) : null;
   const currencyCode = typeof currency === "string" ? currency : null;
   const resolvedDiscrepancies =
-    doc.validation_summary && !doc.validation_summary.is_valid
+    doc.validation_summary &&
+    (doc.validation_summary.discrepancy_count > 0 || !doc.validation_summary.is_valid)
       ? doc.validation_summary.discrepancies && doc.validation_summary.discrepancies.length > 0
         ? doc.validation_summary.discrepancies
         : parseDiscrepanciesFromHumanReadable(doc.validation_summary.human_readable)
       : [];
+  const hasWarningsOnly = Boolean(
+    doc.validation_summary?.is_valid && resolvedDiscrepancies.length > 0,
+  );
 
   async function handleReviewSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -497,22 +501,26 @@ export function DocumentInspector({
             {doc.validation_summary && (
               <section
                 className={`rounded-md border px-4 py-3.5 ${
-                  doc.validation_summary.is_valid
-                    ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
-                    : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
+                  !doc.validation_summary.is_valid
+                    ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
+                    : hasWarningsOnly
+                      ? "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-ink)]"
+                      : "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-semibold">
                   <span className="inline-flex items-center gap-2">
-                    {doc.validation_summary.is_valid ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                    ) : (
+                    {!doc.validation_summary.is_valid || hasWarningsOnly ? (
                       <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                     )}
                     <span>
-                      {doc.validation_summary.is_valid
-                        ? t.allChecksPassed
-                        : t.discrepanciesFound}
+                      {!doc.validation_summary.is_valid
+                        ? t.discrepanciesFound
+                        : hasWarningsOnly
+                          ? t.warningsFound
+                          : t.allChecksPassed}
                     </span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums">
@@ -520,10 +528,16 @@ export function DocumentInspector({
                   </span>
                 </div>
 
-                {doc.validation_summary.is_valid ? (
+                {doc.validation_summary.is_valid && !hasWarningsOnly ? (
                   <p className="mt-1.5 text-[12px] leading-relaxed">{t.allChecksPassedBody}</p>
                 ) : resolvedDiscrepancies.length > 0 ? (
-                  <ul className="mt-3 space-y-3 border-t border-[var(--danger-border)] pt-3">
+                  <ul
+                    className={`mt-3 space-y-3 border-t pt-3 ${
+                      hasWarningsOnly
+                        ? "border-[var(--warn-border)]"
+                        : "border-[var(--danger-border)]"
+                    }`}
+                  >
                     {resolvedDiscrepancies.map((raw, idx) => {
                       const info = explainDiscrepancy(raw, currencyCode, locale);
                       return (
@@ -531,7 +545,13 @@ export function DocumentInspector({
                           <div className="font-semibold text-[13px]">{info.title}</div>
                           <p className="mt-0.5">{info.summary}</p>
                           {(info.expectedLabel || info.actualLabel || info.diffLabel) && (
-                            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 rounded border border-[var(--danger-border)] bg-[var(--bg)]/50 px-3 py-2 font-mono text-[11px] tabular-nums">
+                            <div
+                              className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 rounded border bg-[var(--bg)]/50 px-3 py-2 font-mono text-[11px] tabular-nums ${
+                                hasWarningsOnly
+                                  ? "border-[var(--warn-border)]"
+                                  : "border-[var(--danger-border)]"
+                              }`}
+                            >
                               {info.expectedLabel ? (
                                 <span>
                                   <span className="opacity-70">{t.expectedLabel}</span>{" "}

@@ -70,6 +70,11 @@ _BUYER_ANCHOR_RE = re.compile(
     r"\b(?:покупатель|сатып\s+алушы|buyer|заказчик|клиент|плательщик)\b",
     re.I,
 )
+_ZERO_EXEMPT_VAT_TEXT_RE = re.compile(
+    r"без\s+ндс|ндс\s+не\s+облагает|ққс[\s-]?сыз|ққс\s+салынбайды|"
+    r"without\s+vat|vat\s+exempt|(?:ндс|ққс|vat)[^\n]{0,20}\b0\s*%",
+    re.I,
+)
 
 
 class FieldEvidence(BaseModel):
@@ -540,6 +545,27 @@ def build_invoice_evidence(
         d.severity == "error" and d.code in _MATH_ERROR_CODES
         for d in validation.discrepancies
     )
+    if (
+        invoice.vat_mode in ("exempt", "zero_0")
+        and invoice.vat_amount == Decimal("0")
+        and "ungrounded" in evidence["vat_amount"].review_reasons
+        and "vat_amount" not in error_fields
+    ):
+        p_no, bbox, raw_snip, ocr_conf = _search_pattern(_ZERO_EXEMPT_VAT_TEXT_RE, parsed)
+        if raw_snip is not None:
+            remaining_reasons = [
+                r for r in evidence["vat_amount"].review_reasons if r != "ungrounded"
+            ]
+            evidence["vat_amount"] = evidence["vat_amount"].model_copy(
+                update={
+                    "source_page": p_no,
+                    "source_bbox": bbox,
+                    "source_text": _safe_snippet(raw_snip, "vat_amount"),
+                    "ocr_confidence": ocr_conf,
+                    "review_reasons": remaining_reasons,
+                    "review_status": "needs_review" if remaining_reasons else "auto_accepted",
+                }
+            )
     if has_math_error and evidence["total_amount"].review_status == "auto_accepted":
         evidence["total_amount"] = evidence["total_amount"].model_copy(
             update={

@@ -285,16 +285,14 @@ export default function LandingPage() {
 
               {/* Kazakhstan FinTech Micro-Chips */}
               <div className="mt-8 flex flex-wrap gap-2">
-                {["НДС 16% / 12% / 5% / 10%", "БИН mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"].map(
-                  (chip) => (
-                    <span
-                      key={chip}
-                      className="rounded-md border border-[var(--border)] bg-[var(--bg-elevated)]/70 px-2.5 py-1 font-mono text-[11px] text-[var(--ink-secondary)]"
-                    >
-                      {chip}
-                    </span>
-                  ),
-                )}
+                {l.heroChips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="rounded-md border border-[var(--border)] bg-[var(--bg-elevated)]/70 px-2.5 py-1 font-mono text-[11px] text-[var(--ink-secondary)]"
+                  >
+                    {chip}
+                  </span>
+                ))}
               </div>
             </div>
 
@@ -354,16 +352,25 @@ export default function LandingPage() {
                       doc.status === "processed" &&
                       doc.is_valid === false &&
                       !doc.human_review_decision;
+                    const needsReview =
+                      doc.status === "processed" &&
+                      !doc.human_review_decision &&
+                      !hasDiscrepancy &&
+                      (doc.review_status === "needs_review" ||
+                        doc.review_status === "ambiguous" ||
+                        doc.review_status === "rejected");
                     const badgeValue =
                       doc.status !== "processed"
                         ? doc.status
                         : hasDiscrepancy
                           ? "discrepancy"
-                          : "processed";
+                          : needsReview
+                            ? doc.review_status!
+                            : "processed";
                     const accentBar =
                       doc.status === "failed" || hasDiscrepancy
                         ? "border-l-[var(--danger-ink)]"
-                        : doc.status === "quarantined"
+                        : doc.status === "quarantined" || needsReview
                           ? "border-l-[var(--warn-ink)]"
                           : "border-l-[var(--ok-ink)]";
                     const typeDisplay = doc.document_type
@@ -423,7 +430,7 @@ export default function LandingPage() {
                   </div>
                   <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--ink)] tabular-nums">
                     {metrics?.avg_llm_latency_ms
-                      ? `${(metrics.avg_llm_latency_ms / 1000).toFixed(1)}s`
+                      ? `${(metrics.avg_llm_latency_ms / 1000).toFixed(1)} ${l.secUnit}`
                       : "—"}
                   </div>
                 </div>

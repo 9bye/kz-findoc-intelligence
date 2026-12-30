@@ -557,4 +557,68 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       screen.getByText("Ставка НДС может не соответствовать дате документа"),
     ).toBeInTheDocument();
   });
+
+  it("shows warning-only discrepancies when is_valid is true", () => {
+    render(
+      <DocumentInspector
+        doc={makeDetail({
+          review_status: "needs_review",
+          validation_summary: {
+            is_valid: true,
+            discrepancy_count: 1,
+            human_readable: "Invoice ESF-1: VALID (1 warnings)",
+            discrepancies: [
+              {
+                code: "DUPLICATE_DOCUMENT",
+                severity: "warning",
+                field: "invoice_number",
+                message: "Duplicate invoice",
+                expected: "unique",
+                actual: "ESF-1",
+              },
+            ],
+          },
+        })}
+        activeTab="audit"
+        onTabChange={vi.fn()}
+        onUpdated={vi.fn()}
+        onRequestUpload={vi.fn()}
+        retryBusy={false}
+        locale="ru"
+      />,
+    );
+
+    expect(screen.getByText("Проверка пройдена с предупреждениями")).toBeInTheDocument();
+    expect(screen.getByText("Обнаружен дубликат документа")).toBeInTheDocument();
+  });
+
+  it("localizes landing hero chips and shows needs_review badge in recent ledger", async () => {
+    const docReview = makeSummary({
+      document_id: "doc-r",
+      filename: "needs_check.pdf",
+      status: "processed",
+      is_valid: true,
+      review_status: "needs_review",
+      human_review_decision: null,
+    });
+    const docOk = makeSummary({
+      document_id: "doc-ok",
+      filename: "clean.pdf",
+      status: "processed",
+      is_valid: true,
+      review_status: "auto_accepted",
+      human_review_decision: null,
+    });
+    mockWorkbenchApi(fetchMock, docReview, docOk);
+
+    render(<LandingPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Нужна проверка")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByText("VAT 16% / 12% / 5% / 10%")).toBeInTheDocument();
+    expect(screen.getByText("BIN mod-11")).toBeInTheDocument();
+  });
 });
