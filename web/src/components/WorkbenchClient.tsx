@@ -411,7 +411,7 @@ export function WorkbenchClient() {
                   strokeWidth="2"
                   strokeLinecap="round"
                 />
-                <circle cx="17.5" cy="17.5" r="2.25" fill="#fbbf24" />
+                <circle cx="17.5" cy="17.5" r="2.25" fill="currentColor" fillOpacity="0.92" />
               </svg>
             </span>
             <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink)]">

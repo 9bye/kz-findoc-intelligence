@@ -621,4 +621,43 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     expect(screen.getByText("VAT 16% / 12% / 5% / 10%")).toBeInTheDocument();
     expect(screen.getByText("BIN mod-11")).toBeInTheDocument();
   });
+
+  it("renders plain-language how-it-works section and interactive trilingual FAQ accordion", async () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "KZ_INV_050.pdf", is_valid: false });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "KZ_INV_051.pdf", is_valid: true });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    render(<LandingPage />);
+
+    expect(
+      screen.getByRole("heading", { name: "Как работает сервис в 3 понятных шага" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "FAQ — всё, что важно знать" })).toBeInTheDocument();
+
+    const firstFaqBtn = screen.getByRole("button", {
+      name: "Какие документы и форматы поддерживаются?",
+    });
+    const secondFaqBtn = screen.getByRole("button", {
+      name: "Почему проверке можно доверять — разве ИИ не ошибается в математике?",
+    });
+    expect(firstFaqBtn).toHaveAttribute("aria-expanded", "true");
+    expect(secondFaqBtn).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(secondFaqBtn);
+    expect(secondFaqBtn).toHaveAttribute("aria-expanded", "true");
+    expect(firstFaqBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(/ИИ здесь не считает и не выносит вердикт/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Қазақша" }));
+    expect(screen.getByRole("heading", { name: "FAQ — маңызды жауаптар" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Қандай құжаттар мен форматтар қолдау көрсетіледі?" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByRole("heading", { name: "FAQ — what matters most" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Which documents and formats are supported?" }),
+    ).toBeInTheDocument();
+  });
 });

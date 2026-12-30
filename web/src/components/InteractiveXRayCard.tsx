@@ -211,7 +211,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
         className="h-[2px] w-full"
         style={{
           background:
-            "linear-gradient(90deg, var(--accent-strong) 0%, var(--accent) 55%, var(--gold) 100%)",
+            "linear-gradient(90deg, var(--accent) 0%, var(--accent-strong) 55%, var(--sky-vivid) 100%)",
         }}
         aria-hidden
       />
@@ -259,7 +259,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
           style={{
             background:
               "linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%)",
-            boxShadow: "0 0 18px 2px rgba(56, 189, 248, 0.35)",
+            boxShadow: "0 0 18px 2px rgba(56, 189, 248, 0.42)",
           }}
           aria-hidden
         />

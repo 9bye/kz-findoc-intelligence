@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     "Рабочая панель проверки финансовых документов Казахстана: извлечение реквизитов, аудит БИН/ИИН, IBAN и НДС (16%/12%/5%/10%), HITL-решения и Hybrid RAG Q&A.",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem("kz-findoc-theme");var d=s!=="light";document.documentElement.dataset.theme=d?"dark":"light";}catch(e){document.documentElement.dataset.theme="dark";}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem("kz-findoc-theme");var d=s==="dark";document.documentElement.dataset.theme=d?"dark":"light";}catch(e){document.documentElement.dataset.theme="light";}})();`;
 
 export default function RootLayout({
   children,
