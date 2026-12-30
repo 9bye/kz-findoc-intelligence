@@ -235,8 +235,48 @@ async def pgvector_hybrid_retrieve(
     candidate_limit = max(top_k * 4, 20)
     qvec_lit = format_pgvector_literal(query_embedding)
     q_or = build_pg_or_tsquery(query)
+    if q_or:
+        lex_cte = """
+        lex AS (
+            SELECT
+                id,
+                ts_rank_cd(search_tsv, to_tsquery('simple', :q_or)) AS lexical_score,
+                ROW_NUMBER() OVER (
+                    ORDER BY ts_rank_cd(search_tsv, to_tsquery('simple', :q_or)) DESC
+                ) AS r_lex
+            FROM document_chunks
+            WHERE document_id = :doc_id
+              AND search_tsv @@ to_tsquery('simple', :q_or)
+            ORDER BY lexical_score DESC
+            LIMIT :cand_limit
+        ),"""
+        params: dict[str, Any] = {
+            "doc_id": document_id,
+            "qvec": qvec_lit,
+            "q_or": q_or,
+            "cand_limit": candidate_limit,
+            "rrf_k": rrf_k,
+            "top_k": top_k,
+        }
+    else:
+        lex_cte = """
+        lex AS (
+            SELECT
+                NULL::integer AS id,
+                NULL::double precision AS lexical_score,
+                NULL::bigint AS r_lex
+            WHERE FALSE
+        ),"""
+        params = {
+            "doc_id": document_id,
+            "qvec": qvec_lit,
+            "cand_limit": candidate_limit,
+            "rrf_k": rrf_k,
+            "top_k": top_k,
+        }
+
     sql = text(
-        """
+        f"""
         WITH vec AS (
             SELECT
                 id,
@@ -247,20 +287,7 @@ async def pgvector_hybrid_retrieve(
             ORDER BY embedding <=> CAST(:qvec AS vector)
             LIMIT :cand_limit
         ),
-        lex AS (
-            SELECT
-                id,
-                ts_rank_cd(search_tsv, to_tsquery('simple', :q_or)) AS lexical_score,
-                ROW_NUMBER() OVER (
-                    ORDER BY ts_rank_cd(search_tsv, to_tsquery('simple', :q_or)) DESC
-                ) AS r_lex
-            FROM document_chunks
-            WHERE document_id = :doc_id
-              AND :q_or <> ''
-              AND search_tsv @@ to_tsquery('simple', :q_or)
-            ORDER BY lexical_score DESC
-            LIMIT :cand_limit
-        ),
+        {lex_cte}
         fused AS (
             SELECT
                 COALESCE(v.id, l.id) AS id,
@@ -288,19 +315,7 @@ async def pgvector_hybrid_retrieve(
         LIMIT :top_k
         """
     )
-    rows = (
-        await session.execute(
-            sql,
-            {
-                "doc_id": document_id,
-                "qvec": qvec_lit,
-                "q_or": q_or,
-                "cand_limit": candidate_limit,
-                "rrf_k": rrf_k,
-                "top_k": top_k,
-            },
-        )
-    ).mappings().all()
+    rows = (await session.execute(sql, params)).mappings().all()
 
     results = [
         RetrievedChunk(

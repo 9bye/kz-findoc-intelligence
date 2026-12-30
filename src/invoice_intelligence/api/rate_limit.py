@@ -84,7 +84,7 @@ class DatabaseRateLimiter:
         safe_bucket = bucket[:32]
 
         async with session_factory() as session:
-            if session.bind is not None and session.bind.dialect.name == "postgresql":
+            if session.get_bind().dialect.name == "postgresql":
                 await session.execute(
                     text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
                     {"lock_key": f"rl:{safe_bucket}:{safe_key}"},

@@ -221,7 +221,7 @@ class DocumentRepository:
         conditions = [DocumentRecord.status.in_(allowed_statuses)]
         if allow_stale_processing:
             cutoff = _utcnow() - timedelta(seconds=stale_after_seconds)
-            if session.bind is not None and session.bind.dialect.name == "sqlite":
+            if session.get_bind().dialect.name == "sqlite":
                 cutoff = cutoff.replace(tzinfo=None)
             conditions.append(
                 and_(
@@ -513,6 +513,38 @@ class DocumentRepository:
                 else:
                     serialized[key] = value
             record.human_overrides_json = serialized
+        elif decision != "edited" and record.human_overrides_json:
+            record.human_overrides_json = None
+            raw_ext = record.extracted_invoice_json
+            if isinstance(raw_ext, dict):
+                record.invoice_number = raw_ext.get("invoice_number") or raw_ext.get(
+                    "document_number"
+                )
+                raw_date = raw_ext.get("invoice_date") or raw_ext.get("document_date")
+                if isinstance(raw_date, str):
+                    try:
+                        record.invoice_date = date.fromisoformat(raw_date)
+                    except ValueError:
+                        record.invoice_date = None
+                else:
+                    record.invoice_date = None
+                record.currency = raw_ext.get("currency")
+                record.vat_mode = raw_ext.get("vat_mode")
+                for dec_field in ("total_amount", "vat_amount"):
+                    raw_dec = raw_ext.get(dec_field)
+                    setattr(
+                        record,
+                        dec_field,
+                        Decimal(str(raw_dec)) if raw_dec is not None else None,
+                    )
+                sup_obj = raw_ext.get("supplier") or raw_ext.get("contractor")
+                if isinstance(sup_obj, dict):
+                    record.supplier_name = sup_obj.get("name")
+                    record.supplier_bin_iin = sup_obj.get("bin_iin")
+                buy_obj = raw_ext.get("buyer") or raw_ext.get("customer")
+                if isinstance(buy_obj, dict):
+                    record.buyer_name = buy_obj.get("name")
+                    record.buyer_bin_iin = buy_obj.get("bin_iin")
 
         await session.commit()
         return await self.get_by_id(session, doc_id)
