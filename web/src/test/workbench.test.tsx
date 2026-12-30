@@ -660,4 +660,30 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       screen.getByRole("button", { name: "Which documents and formats are supported?" }),
     ).toBeInTheDocument();
   });
+
+  it("renders direct Telegram contact links with localized labels in RU, KK, and EN", () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "KZ_INV_050.pdf", is_valid: false });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "KZ_INV_051.pdf", is_valid: true });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    render(<LandingPage />);
+
+    const ruLinks = screen.getAllByRole("link", { name: /Связаться в Telegram/i });
+    expect(ruLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of ruLinks) {
+      expect(link).toHaveAttribute("href", "https://t.me/rauanyan");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noreferrer");
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Қазақша" }));
+    expect(
+      screen.getAllByRole("link", { name: /Telegram арқылы байланысу/i }).length,
+    ).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(
+      screen.getAllByRole("link", { name: /Contact on Telegram/i }).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
 });

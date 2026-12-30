@@ -27,6 +27,7 @@ import {
 import { StatusBadge } from "@/components/Badge";
 import { FaqAccordion } from "@/components/FaqAccordion";
 import { InteractiveXRayCard } from "@/components/InteractiveXRayCard";
+import { TelegramIcon } from "@/components/TelegramIcon";
 import {
   DEFAULT_LOCALE,
   isLocale,
@@ -42,6 +43,7 @@ const LOCALE_OPTIONS: Array<{ id: Locale; short: string; label: string }> = [
 ];
 
 const REPO_URL = "https://github.com/9bye/kz-findoc-intelligence";
+const TELEGRAM_URL = "https://t.me/rauanyan";
 
 const PII_SAMPLES = [
   { label: "BIN/IIN", raw: "060360200367", masked: "[KZ_BIN_IIN_1]" },
@@ -241,6 +243,18 @@ export default function LandingPage() {
               )}
             </button>
 
+            <a
+              href={TELEGRAM_URL}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={l.contactTelegramAria}
+              title="@rauanyan"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-wash)] px-2.5 text-[12px] font-medium text-[var(--accent-ink)] transition-colors duration-150 hover:border-[var(--accent)]/60"
+            >
+              <TelegramIcon className="h-4 w-4 shrink-0" />
+              <span className="hidden lg:inline">{l.contactTelegramShort}</span>
+            </a>
+
             <Link
               href="/workspace"
               className="btn-primary-glow hidden h-9 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-semibold sm:inline-flex"
@@ -281,6 +295,16 @@ export default function LandingPage() {
                   <span>{l.primaryCta}</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={2} />
                 </Link>
+
+                <a
+                  href={TELEGRAM_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-12 items-center gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-elevated)]/90 px-5 text-[14px] font-medium text-[var(--ink)] shadow-sm backdrop-blur-sm transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent-wash)]"
+                >
+                  <TelegramIcon className="h-5 w-5 shrink-0" />
+                  <span>{l.contactTelegram}</span>
+                </a>
 
                 <a
                   href={REPO_URL}
@@ -738,13 +762,24 @@ export default function LandingPage() {
                   <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                     {l.faqCtaBody}
                   </p>
-                  <Link
-                    href="/workspace"
-                    className="btn-primary-glow mt-4 inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold"
-                  >
-                    <span>{l.openWorkspace}</span>
-                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-                  </Link>
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                    <Link
+                      href="/workspace"
+                      className="btn-primary-glow inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold"
+                    >
+                      <span>{l.openWorkspace}</span>
+                      <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+                    </Link>
+                    <a
+                      href={TELEGRAM_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-elevated)] px-3.5 text-[13px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-wash)]"
+                    >
+                      <TelegramIcon className="h-4 w-4 shrink-0" />
+                      <span>{l.contactTelegram}</span>
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -790,15 +825,26 @@ export default function LandingPage() {
       <footer className="border-t border-[var(--border)] bg-[var(--bg-elevated)]/70">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-[12px] text-[var(--ink-muted)] sm:px-8">
           <span className="font-mono text-[11px]">{l.footerNote}</span>
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-ink)]"
-          >
-            <span>github.com/9bye/kz-findoc-intelligence</span>
-            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </a>
+          <div className="flex flex-wrap items-center gap-5">
+            <a
+              href={TELEGRAM_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-ink)]"
+            >
+              <TelegramIcon className="h-4 w-4 shrink-0" />
+              <span>@rauanyan</span>
+            </a>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-ink)]"
+            >
+              <span>github.com/9bye/kz-findoc-intelligence</span>
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </a>
+          </div>
         </div>
       </footer>
     </div>

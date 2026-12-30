@@ -228,6 +228,9 @@ export interface UiMessages {
     closingTitle: string;
     closingSubtitle: string;
     closingCta: string;
+    contactTelegram: string;
+    contactTelegramShort: string;
+    contactTelegramAria: string;
     footerNote: string;
     recentSectionTitle: string;
     recentSectionSubtitle: string;
@@ -671,6 +674,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       closingSubtitle:
         "Откройте рабочую панель, чтобы просмотреть обработанные файлы, разобрать расхождения или загрузить новый PDF до 4 МБ.",
       closingCta: "Открыть панель документов",
+      contactTelegram: "Связаться в Telegram",
+      contactTelegramShort: "Telegram",
+      contactTelegramAria: "Написать автору напрямую в Telegram (@rauanyan)",
       footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
       recentSectionTitle: "Живой реестр обработанных документов",
       recentSectionSubtitle:
@@ -1090,6 +1096,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       closingSubtitle:
         "Өңделген файлдарды көру, сәйкессіздіктерді талдау немесе 4 МБ дейінгі жаңа PDF жүктеу үшін панельді ашыңыз.",
       closingCta: "Құжаттар панелін ашу",
+      contactTelegram: "Telegram арқылы байланысу",
+      contactTelegramShort: "Telegram",
+      contactTelegramAria: "Авторға Telegram арқылы тікелей жазу (@rauanyan)",
       footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
       recentSectionTitle: "Өңделген құжаттардың тірі тізілімі",
       recentSectionSubtitle:
@@ -1511,6 +1520,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       closingSubtitle:
         "Open the workspace to review processed files, inspect discrepancies, or upload a new PDF up to 4 MB.",
       closingCta: "Open document workspace",
+      contactTelegram: "Contact on Telegram",
+      contactTelegramShort: "Telegram",
+      contactTelegramAria: "Message the author directly on Telegram (@rauanyan)",
       footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
       recentSectionTitle: "Live processed documents",
       recentSectionSubtitle:
