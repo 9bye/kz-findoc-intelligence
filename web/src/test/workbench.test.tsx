@@ -771,5 +771,20 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     expect(screen.queryByRole("button", { name: "Загрузить PDF (до 4 МБ)" })).not.toBeInTheDocument();
     expect(screen.queryByText("gemini-3.5-flash-lite")).not.toBeInTheDocument();
     expect(screen.queryByText("ЭСФ / Счета")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Защита ПДн" }));
+    expect(screen.getByText("Защита персональных данных")).toBeInTheDocument();
+    expect(screen.queryByText(/Gemini Free Tier/i)).not.toBeInTheDocument();
+  });
+
+  it("hides internal LLM model and stack names from the landing page and footer", () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "KZ_INV_050.pdf", is_valid: false });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "KZ_INV_051.pdf", is_valid: true });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    const { container } = render(<LandingPage />);
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/Gemini Free Tier|FastAPI|Next\.js 16|Neon pgvector|Ollama|Qwen3-4B|3\.5-flash-lite/i);
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("KZ FinDoc");
   });
 });

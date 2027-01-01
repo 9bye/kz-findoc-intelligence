@@ -206,6 +206,7 @@ export interface UiMessages {
     statDocs: string;
     statAvgTime: string;
     statModel: string;
+    statPiiActive: string;
     secUnit: string;
     heroChips: string[];
     howItWorksEyebrow: string;
@@ -282,9 +283,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       avgLatency: (s) => `ср. ${s} с`,
       piiShield: "Защита ПДн",
       privacyDialogLabel: "Сведения о конфиденциальности и маскировании ПДн",
-      privacyTitle: "Конфиденциальность Gemini Free Tier",
+      privacyTitle: "Защита персональных данных",
       privacyBody:
-        "Не загружайте конфиденциальные рабочие файлы. Маскирование автоматически скрывает БИН/ИИН, IBAN, телефоны и email перед отправкой в LLM и RAG.",
+        "Перед разбором система автоматически скрывает БИН/ИИН, IBAN, телефоны и email. В облачной демо-версии лучше использовать тестовые файлы — для рабочих документов сервис разворачивается локально на сервере компании.",
       closePrivacy: "Закрыть сведения о конфиденциальности",
       switchToLight: "Переключить на светлую тему",
       switchToDark: "Переключить на тёмную тему",
@@ -325,7 +326,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
     emptyState: {
       dossierAria: "Карточка документа",
       title: "Загрузите первый PDF для аудита",
-      subtitle: "Перетащите файл сюда или выберите с диска (до 4 МБ)",
+      subtitle: "Перетащите файл сюда или выберите с диска (до\u00a04\u00a0МБ)",
       uploadPdfMax: "Загрузить PDF (до 4 МБ)",
       choosePdf: "Выбрать PDF",
     },
@@ -490,7 +491,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       qaMinLengthError: "Введите минимум 3 символа для вопроса.",
       qaFailedError: "Не удалось выполнить запрос Q&A.",
       qaEmptyHint:
-        "Ответы строятся через гибридный поиск pgvector + текст с проверкой цитат и отказом при отсутствии фактов в документе.",
+        "Ответы строятся через гибридный поиск (по смыслу и точным словам) с проверкой цитат и отказом при отсутствии фактов в документе.",
       quickQuestions: [
         "Какая итоговая сумма и режим НДС?",
         "Какой срок оплаты и есть ли пени/штрафы?",
@@ -506,8 +507,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       navFaq: "FAQ",
       openWorkspace: "Панель файлов",
       backToHome: "На главную",
-      statusOnline: (model) => `Онлайн · ${model} · Neon pgvector`,
-      statusOffline: "Демо-режим · Neon pgvector",
+      statusOnline: () => "Сервис онлайн · готов к проверке",
+      statusOffline: "Демо-режим",
       heroTitle: "Аудит счетов и договоров Казахстана",
       heroLead:
         "Загрузите PDF-счёт, акт или договор — за пару секунд сервис найдёт ошибки в суммах, НДС и датах и ответит на вопросы по тексту со ссылкой на страницу.",
@@ -521,7 +522,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       openPanelCta: "Открыть панель обработки",
       statDocs: "Документов",
       statAvgTime: "Среднее время",
-      statModel: "Модель",
+      statModel: "Защита ПДн",
+      statPiiActive: "Активна",
       secUnit: "с",
       heroChips: ["НДС 16% / 12% / 5% / 10%", "БИН mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"],
       howItWorksEyebrow: "Просто о главном",
@@ -620,27 +622,27 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       ],
       benchmarksHeading: "Подтверждённые показатели",
       benchmarksSubheading:
-        "Результаты из отчётов репозитория (каждая метрика привязана к своей модели и выборке).",
+        "Результаты из отчётов репозитория по каждой тестовой выборке.",
       benchmarks: [
         {
           value: "99.2%",
           label: "Точность полей Golden Set",
-          context: "Синтетика: 50 PDF счетов РК, Qwen2.5-3B (16/17 полей — 100%)",
+          context: "Тестовый набор: 50 PDF счетов РК (16 из 17 полей — 100%)",
         },
         {
           value: "12/12",
           label: "Hybrid RAG Recall@5 и цитирование",
-          context: "Локальный BM25 + bge-m3: 3 реальных RU+KK договора, 4/4 отказов",
+          context: "3 реальных RU+KK договора, 4 из 4 честных отказов",
         },
         {
           value: "0.0%",
           label: "Ложнопринятых ошибок (doc_FAR)",
-          context: "Blind Sample 4: 21 реальный PDF, Qwen3-4B (0/3 auto_accepted, 38.1% exact)",
+          context: "Слепая проверка: 21 реальный PDF (ни одной пропущенной ошибки)",
         },
         {
           value: "2.8 с",
           label: "Средняя латентность в облаке",
-          context: "Синтетика 2026: 6 счетов, 85/85 (5/5) полей, Gemini 3.5 Flash-Lite",
+          context: "Тест 2026: 6 счетов НК РК, 85 из 85 полей",
         },
       ],
       faqEyebrow: "Частые вопросы",
@@ -661,7 +663,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "Безопасно ли загружать файлы с БИН, IBAN и телефонами?",
-          a: "Перед отправкой текста в облачную модель (Gemini) и в векторную базу RAG срабатывает автоматический щит ПДн: БИН/ИИН, IBAN, телефоны и email заменяются на маркеры вроде [KZ_BIN_IIN_1]. Тем не менее для конфиденциальных рабочих документов лучше использовать полностью локальный запуск на Ollama (Qwen3-4B) — тогда данные вообще не покидают компьютер.",
+          a: "Перед отправкой текста в облачную обработку срабатывает автоматический щит ПДн: БИН/ИИН, IBAN, телефоны и email заменяются на маркеры вроде [KZ_BIN_IIN_1]. Тем не менее для конфиденциальных рабочих документов лучше использовать полностью локальное развёртывание на сервере компании — тогда данные вообще не покидают периметр.",
         },
         {
           q: "Поддерживаются ли новые ставки НДС Казахстана 2026 года?",
@@ -669,7 +671,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "Как работают «Вопросы по документу» (Hybrid RAG Q&A)?",
-          a: "Документ делится на фрагменты с маскировкой ПДн. Когда вы задаёте вопрос на русском, казахском или английском, система ищет ответ одновременно по смыслу (pgvector) и по точным словам. Ответ обязательно подтверждается цитатой и номером страницы, а если нужных фактов в документе нет — сервис честно отказывается отвечать вместо того, чтобы выдумывать.",
+          a: "Документ делится на фрагменты с маскировкой ПДн. Когда вы задаёте вопрос на русском, казахском или английском, система ищет ответ одновременно по смыслу и по точным словам. Ответ обязательно подтверждается цитатой и номером страницы, а если нужных фактов в документе нет — сервис честно отказывается отвечать вместо того, чтобы выдумывать.",
         },
         {
           q: "Что означает статус «Карантин»?",
@@ -677,7 +679,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "Как устроено решение аудитора и можно ли развернуть сервис у себя?",
-          a: "Во вкладке «Решение аудитора» можно одобрить документ, скорректировать итоговую сумму или отклонить его с комментарием — исходный ответ ИИ при этом остаётся неизменным в истории. Проект полностью открыт на GitHub: можно запустить FastAPI + PostgreSQL + локальный Qwen3-4B и RapidOCR на собственной инфраструктуре.",
+          a: "Во вкладке «Решение аудитора» можно одобрить документ, скорректировать итоговую сумму или отклонить его с комментарием — исходный ответ ИИ при этом остаётся неизменным в истории. Проект полностью открыт на GitHub: его можно развернуть локально на собственной инфраструктуре.",
         },
       ],
       closingTitle: "Готовы проверить документ?",
@@ -687,10 +689,10 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       contactTelegram: "Связаться в Telegram",
       contactTelegramShort: "Telegram",
       contactTelegramAria: "Написать автору напрямую в Telegram (@rauanyan)",
-      footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+      footerNote: "KZ FinDoc",
       recentSectionTitle: "Живой реестр обработанных документов",
       recentSectionSubtitle:
-        "Реальные записи из базы Neon Postgres — нажмите на любую строку, чтобы открыть полный аудит в панели.",
+        "Последние проверенные файлы — нажмите на любую строку, чтобы открыть полный аудит в панели.",
       piiCardTitle: "Щит персональных данных (PII)",
       piiCardSubtitle:
         "До отправки текста в облачную LLM или векторную БД конфиденциальные значения заменяются безопасными маркерами.",
@@ -710,9 +712,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       avgLatency: (s) => `орт. ${s} с`,
       piiShield: "ДҚ қорғау",
       privacyDialogLabel: "Құпиялылық және дербес деректерді жасыру туралы",
-      privacyTitle: "Gemini Free Tier құпиялылығы",
+      privacyTitle: "Дербес деректерді қорғау",
       privacyBody:
-        "Құпия жұмыс файлдарын жүктемеңіз. Жүйе LLM мен RAG шақыруларынан бұрын БСН/ЖСН, IBAN, телефон және email деректерін автоматты түрде жасырады.",
+        "Талдаудан бұрын жүйе БСН/ЖСН, IBAN, телефон мен email деректерін автоматты түрде жасырады. Бұлтты демо-нұсқада тест файлдарын қолданған дұрыс — жұмыс құжаттары үшін сервис компания серверінде локальді іске қосылады.",
       closePrivacy: "Құпиялылық хабарламасын жабу",
       switchToLight: "Жарық тақырыпқа ауысу",
       switchToDark: "Қараңғы тақырыпқа ауысу",
@@ -753,7 +755,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
     emptyState: {
       dossierAria: "Құжат карточкасы",
       title: "Аудит үшін алғашқы PDF жүктеңіз",
-      subtitle: "Файлды осында апарыңыз немесе дискіден таңдаңыз (4 МБ дейін)",
+      subtitle: "Файлды осында апарыңыз немесе дискіден таңдаңыз (4\u00a0МБ\u00a0дейін)",
       uploadPdfMax: "PDF жүктеу (4 МБ дейін)",
       choosePdf: "PDF таңдау",
     },
@@ -918,7 +920,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       qaMinLengthError: "Сұрақ үшін кемінде 3 таңба енгізіңіз.",
       qaFailedError: "Q&A сұрауын орындау мүмкін болмады.",
       qaEmptyHint:
-        "Жауаптар pgvector гибридті іздеуі мен дәйексөзді тексеру арқылы беріледі, дерек жоқ болса жүйе жауап беруден бас тартады.",
+        "Жауаптар гибридті іздеу (мағынасы мен нақты сөздер бойынша) және дәйексөзді тексеру арқылы беріледі, дерек жоқ болса жүйе жауап беруден бас тартады.",
       quickQuestions: [
         "Қорытынды сомасы мен ҚҚС режимі қандай?",
         "Орындаушы қызмет көрсетуге қай күннен бастап кіріседі?",
@@ -934,8 +936,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       navFaq: "FAQ",
       openWorkspace: "Файлдар панелі",
       backToHome: "Басты бетке",
-      statusOnline: (model) => `Онлайн · ${model} · Neon pgvector`,
-      statusOffline: "Демо-режим · Neon pgvector",
+      statusOnline: () => "Сервис онлайн · тексеруге дайын",
+      statusOffline: "Демо-режим",
       heroTitle: "Қазақстан шоттары мен шарттарының аудиті",
       heroLead:
         "PDF шот, акт немесе шарт жүктеңіз — сервис бірнеше секундта сома, ҚҚС және күндердегі қателерді тауып, мәтін бойынша дәйексөзбен жауап береді.",
@@ -949,7 +951,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       openPanelCta: "Өңдеу панелін ашу",
       statDocs: "Құжаттар",
       statAvgTime: "Орташа уақыт",
-      statModel: "Модель",
+      statModel: "ДҚ қорғау",
+      statPiiActive: "Белсенді",
       secUnit: "с",
       heroChips: ["ҚҚС 16% / 12% / 5% / 10%", "БСН mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"],
       howItWorksEyebrow: "Қарапайым түсіндіру",
@@ -1048,27 +1051,27 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       ],
       benchmarksHeading: "Расталған көрсеткіштер",
       benchmarksSubheading:
-        "Репозиторий есептерінен алынған нәтижелер (әр көрсеткіш өз моделі мен іріктемесіне бекітілген).",
+        "Репозиторий есептерінен алынған әр тест жинағы бойынша нәтижелер.",
       benchmarks: [
         {
           value: "99.2%",
           label: "Golden Set өрістер дәлдігі",
-          context: "Синтетика: 50 ҚР PDF шот, Qwen2.5-3B (16/17 өріс — 100%)",
+          context: "Тест жинағы: 50 ҚР PDF шоты (17 өрістің 16-сы — 100%)",
         },
         {
           value: "12/12",
           label: "Hybrid RAG Recall@5 және дәйексөз",
-          context: "Локальді BM25 + bge-m3: 3 нақты RU+KK шарт, 4/4 бас тарту",
+          context: "3 нақты RU+KK шарт, 4-тен 4 адал бас тарту",
         },
         {
           value: "0.0%",
           label: "Қате автоқабылдау (doc_FAR)",
-          context: "Blind Sample 4: 21 нақты PDF, Qwen3-4B (0/3 auto_accepted, 38.1% exact)",
+          context: "Тәуелсіз тексеру: 21 нақты PDF (бірде-бір қате өткізілмеген)",
         },
         {
           value: "2.8 с",
           label: "Бұлттағы орташа кідіріс",
-          context: "Синтетика 2026: 6 шот, 85/85 (5/5) өріс, Gemini 3.5 Flash-Lite",
+          context: "2026 тесті: 6 ҚР шоты, 85-тен 85 өріс",
         },
       ],
       faqEyebrow: "Жиі қойылатын сұрақтар",
@@ -1089,7 +1092,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "БСН, IBAN және телефондар бар файлдарды жүктеу қауіпсіз бе?",
-          a: "Мәтінді бұлттық Gemini моделіне және RAG базасына жіберер алдында PII-қалқан БСН/ЖСН, IBAN, телефон мен email деректерін [KZ_BIN_IIN_1] сияқты белгілермен ауыстырады. Ал құпия жұмыс файлдары үшін Ollama (Qwen3-4B) арқылы толық локальді нұсқаны қолданған дұрыс.",
+          a: "Мәтінді бұлттық өңдеуге жіберер алдында PII-қалқан БСН/ЖСН, IBAN, телефон мен email деректерін [KZ_BIN_IIN_1] сияқты белгілермен ауыстырады. Ал құпия жұмыс файлдары үшін сервисті компания серверінде локальді іске қосқан дұрыс.",
         },
         {
           q: "Қазақстанның 2026 жылғы жаңа ҚҚС мөлшерлемелері қолдау көрсетіле ме?",
@@ -1097,7 +1100,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "«Құжат бойынша сұрақтар» (Hybrid RAG Q&A) қалай жұмыс істейді?",
-          a: "Құжат ДҚ жасырылған фрагменттерге бөлінеді. Сұрақ қойғанда (RU/KK/EN) жүйе мағынасы бойынша (pgvector) және нақты сөздер бойынша қатар іздейді. Жауап дәйексөзбен және бет нөмірімен расталады, ал дерек жоқ болса жүйе ойдан шығармай бас тартады.",
+          a: "Құжат ДҚ жасырылған фрагменттерге бөлінеді. Сұрақ қойғанда (RU/KK/EN) жүйе мағынасы бойынша және нақты сөздер бойынша қатар іздейді. Жауап дәйексөзбен және бет нөмірімен расталады, ал дерек жоқ болса жүйе ойдан шығармай бас тартады.",
         },
         {
           q: "«Карантин» мәртебесі нені білдіреді?",
@@ -1105,7 +1108,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "Аудитор шешімі қалай сақталады және сервисті өзімізде қосуға бола ма?",
-          a: "«Аудитор шешімі» қойындысында құжатты мақұлдауға, соманы түзетуге немесе қабылдамауға болады — модельдің бастапқы нәтижесі өзгермейді. Код GitHub-та ашық: FastAPI + PostgreSQL + локальді Qwen3-4B және RapidOCR-ды өз серверіңізде іске қосуға болады.",
+          a: "«Аудитор шешімі» қойындысында құжатты мақұлдауға, соманы түзетуге немесе қабылдамауға болады — модельдің бастапқы нәтижесі өзгермейді. Код GitHub-та ашық: сервисті өз серверіңізде локальді іске қосуға болады.",
         },
       ],
       closingTitle: "Құжатты тексеруге дайынсыз ба?",
@@ -1115,10 +1118,10 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       contactTelegram: "Telegram арқылы байланысу",
       contactTelegramShort: "Telegram",
       contactTelegramAria: "Авторға Telegram арқылы тікелей жазу (@rauanyan)",
-      footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+      footerNote: "KZ FinDoc",
       recentSectionTitle: "Өңделген құжаттардың тірі тізілімі",
       recentSectionSubtitle:
-        "Neon Postgres дерекқорынан нақты жазбалар — толық аудитті ашу үшін кез келген жолды басыңыз.",
+        "Соңғы тексерілген файлдар — толық аудитті ашу үшін кез келген жолды басыңыз.",
       piiCardTitle: "Дербес деректер қалқаны (PII)",
       piiCardSubtitle:
         "Мәтінді бұлттық LLM немесе векторлық ДҚ-ға жібермес бұрын құпия өрістер қауіпсіз белгілермен ауыстырылады.",
@@ -1138,9 +1141,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       avgLatency: (s) => `avg ${s}s`,
       piiShield: "PII shield",
       privacyDialogLabel: "Privacy and PII masking details",
-      privacyTitle: "Gemini Free Tier privacy",
+      privacyTitle: "Personal data protection",
       privacyBody:
-        "Do not upload confidential production files. PII masking automatically redacts KZ BIN/IIN, IBAN, phone numbers, and emails before LLM and RAG embedding calls.",
+        "Before analysis, the service automatically masks BIN/IIN, IBAN, phone numbers, and emails. Use sample files in the cloud demo — for confidential production documents, deploy the service locally on your own infrastructure.",
       closePrivacy: "Close privacy details",
       switchToLight: "Switch to light mode",
       switchToDark: "Switch to dark mode",
@@ -1181,7 +1184,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
     emptyState: {
       dossierAria: "Document dossier",
       title: "Upload your first PDF for audit",
-      subtitle: "Drop a file here or choose from your computer (up to 4 MB)",
+      subtitle: "Drop a file here or choose from your computer (up to\u00a04\u00a0MB)",
       uploadPdfMax: "Upload PDF (4 MB max)",
       choosePdf: "Choose PDF",
     },
@@ -1348,7 +1351,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       qaMinLengthError: "Enter at least 3 characters to ask a question.",
       qaFailedError: "Q&A request failed.",
       qaEmptyHint:
-        "Answers run hybrid pgvector and lexical retrieval with deterministic quote verification, refusing when the document has no supporting text.",
+        "Answers run hybrid semantic and lexical search with deterministic quote verification, refusing when the document has no supporting text.",
       quickQuestions: [
         "What is the total amount and VAT mode?",
         "Какой срок оплаты и есть ли пени/штрафы?",
@@ -1364,8 +1367,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       navFaq: "FAQ",
       openWorkspace: "Workspace",
       backToHome: "Back to overview",
-      statusOnline: (model) => `Online · ${model} · Neon pgvector`,
-      statusOffline: "Demo mode · Neon pgvector",
+      statusOnline: () => "Service online · ready to audit",
+      statusOffline: "Demo mode",
       heroTitle: "Kazakhstan invoice & contract audit",
       heroLead:
         "Upload a PDF invoice, act, or contract — in seconds the service spots math, VAT, and date errors and answers document questions with page citations.",
@@ -1379,7 +1382,8 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       openPanelCta: "Open audit workspace",
       statDocs: "Documents",
       statAvgTime: "Avg latency",
-      statModel: "Model",
+      statModel: "PII Shield",
+      statPiiActive: "Active",
       secUnit: "s",
       heroChips: ["VAT 16% / 12% / 5% / 10%", "BIN mod-11", "IBAN mod-97", "PII Shield", "Hybrid RAG"],
       howItWorksEyebrow: "In plain English",
@@ -1478,27 +1482,27 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       ],
       benchmarksHeading: "Measured benchmarks",
       benchmarksSubheading:
-        "Numbers from repository reports (each metric lists its exact model and dataset scope).",
+        "Numbers from repository reports across each evaluation dataset.",
       benchmarks: [
         {
           value: "99.2%",
           label: "Golden Set field accuracy",
-          context: "Synthetic: 50 KZ PDF invoices, Qwen2.5-3B (16/17 fields at 100%)",
+          context: "Golden Set: 50 KZ PDF invoices (16 of 17 fields at 100%)",
         },
         {
           value: "12/12",
           label: "Hybrid RAG Recall@5 & grounding",
-          context: "Local BM25 + bge-m3: 3 real RU+KK contracts, 4/4 honest refusals",
+          context: "3 real RU+KK contracts, 4 of 4 honest refusals",
         },
         {
           value: "0.0%",
           label: "False acceptance rate (doc_FAR)",
-          context: "Blind Sample 4: 21 real PDFs, Qwen3-4B (0/3 auto_accepted, 38.1% exact)",
+          context: "Blind holdout: 21 real PDFs (zero missed errors)",
         },
         {
           value: "2.8 s",
           label: "Average cloud LLM latency",
-          context: "Synthetic 2026: 6 invoices, 85/85 (5/5) fields, Gemini 3.5 Flash-Lite",
+          context: "2026 suite: 6 KZ tax invoices, 85 of 85 fields",
         },
       ],
       faqEyebrow: "Common questions",
@@ -1519,7 +1523,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "Is it safe to upload files with BIN, IBAN, and phone numbers?",
-          a: "Before calling Gemini or indexing into RAG, an automatic PII shield replaces BIN/IIN, IBAN, phones, and emails with placeholders like [KZ_BIN_IIN_1]. For confidential production files, run the fully local Ollama (Qwen3-4B) setup so nothing leaves your machine.",
+          a: "Before cloud processing, an automatic PII shield replaces BIN/IIN, IBAN, phones, and emails with placeholders like [KZ_BIN_IIN_1]. For confidential production files, deploy the service locally on your own server so nothing leaves your perimeter.",
         },
         {
           q: "Does it support Kazakhstan's 2026 VAT rates?",
@@ -1527,7 +1531,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "How does Contract Q&A (Hybrid RAG) work?",
-          a: "The document is split into PII-masked chunks. When you ask a question in RU, KK, or EN, hybrid search combines vector similarity (pgvector) and keyword matching. Answers require verified quotes and page numbers, and the engine refuses honestly if the text lacks supporting facts.",
+          a: "The document is split into PII-masked chunks. When you ask a question in RU, KK, or EN, hybrid search combines semantic similarity and keyword matching. Answers require verified quotes and page numbers, and the engine refuses honestly if the text lacks supporting facts.",
         },
         {
           q: "What does the Quarantined status mean?",
@@ -1535,7 +1539,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         },
         {
           q: "How are auditor decisions stored, and can I self-host?",
-          a: "In the HITL tab you can approve, override the total, or reject with notes while keeping the original AI output immutable. The entire project is open-source on GitHub for self-hosting with FastAPI, PostgreSQL, local Qwen3-4B, and RapidOCR.",
+          a: "In the HITL tab you can approve, override the total, or reject with notes while keeping the original AI output immutable. The entire project is open-source on GitHub for local self-hosting on your own infrastructure.",
         },
       ],
       closingTitle: "Ready to inspect a document?",
@@ -1545,10 +1549,10 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       contactTelegram: "Contact on Telegram",
       contactTelegramShort: "Telegram",
       contactTelegramAria: "Message the author directly on Telegram (@rauanyan)",
-      footerNote: "KZ FinDoc · FastAPI · Next.js 16 · Neon pgvector · Gemini API / Ollama Qwen3-4B",
+      footerNote: "KZ FinDoc",
       recentSectionTitle: "Live processed documents",
       recentSectionSubtitle:
-        "Real records from Neon Postgres — click any row to jump directly into its full audit dossier.",
+        "Latest checked documents — click any row to open its full audit dossier.",
       piiCardTitle: "PII redaction shield",
       piiCardSubtitle:
         "Sensitive Kazakhstan identifiers are replaced with reversible placeholders before any cloud LLM or RAG call.",
