@@ -727,4 +727,49 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     fireEvent.click(screen.getByRole("button", { name: "English" }));
     expect(screen.getByRole("tab", { name: "1. PII Mask" })).toBeInTheDocument();
   });
+
+  it("renders clean Variant 1 empty workspace with a single upload button and no top-bar model badge", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/health") {
+        return Response.json({
+          status: "ok",
+          provider: "openai",
+          model: "gemini-3.5-flash-lite",
+          app_env: "production",
+        });
+      }
+      if (url === "/api/metrics/summary") {
+        return Response.json({
+          total_documents: 0,
+          by_status: {},
+          by_document_type: {},
+          by_review_status: {},
+          by_human_decision: {},
+          auto_accept_rate: 0,
+          validation_pass_rate: 0,
+          avg_llm_latency_ms: null,
+          avg_ocr_latency_ms: null,
+          total_estimated_cost_usd: 0,
+        });
+      }
+      if (url.startsWith("/api/documents?")) {
+        return Response.json({ total: 0, items: [] });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<WorkbenchClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Загрузите первый PDF для аудита")).toBeInTheDocument();
+      expect(screen.getByText("Загруженные файлы появятся здесь")).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole("button", { name: "Выбрать PDF" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Загрузить PDF" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Загрузить PDF (до 4 МБ)" })).not.toBeInTheDocument();
+    expect(screen.queryByText("gemini-3.5-flash-lite")).not.toBeInTheDocument();
+    expect(screen.queryByText("ЭСФ / Счета")).not.toBeInTheDocument();
+  });
 });

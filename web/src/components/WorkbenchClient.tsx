@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileUp, Moon, RefreshCw, Search, ShieldCheck, Sun, X } from "lucide-react";
+import { FileUp, Inbox, Moon, RefreshCw, Search, ShieldCheck, Sun, X } from "lucide-react";
 import {
   getDocumentDetail,
   getHealth,
@@ -11,7 +11,6 @@ import {
   uploadPdfDocument,
   type DocumentDetail,
   type DocumentSummary,
-  type HealthResponse,
   type MetricsSummary,
 } from "@/lib/api";
 import { StatusBadge } from "@/components/Badge";
@@ -77,7 +76,6 @@ function isAbortError(err: unknown): boolean {
 }
 
 export function WorkbenchClient() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -205,7 +203,7 @@ export function WorkbenchClient() {
       const reqId = ++refreshSeqRef.current;
 
       try {
-        const [h, m, list] = await Promise.all([
+        const [, m, list] = await Promise.all([
           getHealth(controller.signal),
           getMetricsSummary(controller.signal),
           listDocuments(
@@ -219,7 +217,6 @@ export function WorkbenchClient() {
         ]);
         if (controller.signal.aborted || reqId !== refreshSeqRef.current) return;
 
-        setHealth(h);
         setMetrics(m);
         setDocs(list.items);
 
@@ -438,15 +435,6 @@ export function WorkbenchClient() {
                 {t.topBar.avgLatency((metrics.avg_llm_latency_ms / 1000).toFixed(1))}
               </span>
             ) : null}
-            {health ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[12.5px] text-[var(--ink-secondary)]">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--ok-ink)]"
-                  aria-hidden
-                />
-                {health.model}
-              </span>
-            ) : null}
           </div>
         </div>
 
@@ -532,15 +520,17 @@ export function WorkbenchClient() {
             className="hidden"
             onChange={(e) => void handleUpload(e.target.files?.[0] ?? null)}
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy}
-            className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
-            <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
-          </button>
+          {!loading && docs.length === 0 ? null : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy}
+              className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -576,208 +566,196 @@ export function WorkbenchClient() {
       )}
 
       {/* Split Workbench */}
-      <main className="grid flex-1 grid-cols-1 lg:grid-cols-[340px_1fr]">
+      <main
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={`grid flex-1 grid-cols-1 lg:grid-cols-[300px_1fr] ${
+          isDragging ? "ring-2 ring-inset ring-[var(--accent)]" : ""
+        }`}
+      >
         {/* Left Register */}
         <aside
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          className={`flex flex-col border-b border-[var(--border)] bg-[var(--bg-subtle)]/75 lg:min-h-[calc(100vh-64px)] lg:border-b-0 lg:border-r ${
-            isDragging ? "ring-2 ring-inset ring-[var(--accent)] bg-[var(--accent-wash)]" : ""
-          }`}
+          className="flex flex-col border-b border-[var(--border)] bg-[var(--bg-subtle)]/60 lg:min-h-[calc(100vh-64px)] lg:border-b-0 lg:border-r"
           aria-label={t.register.ariaLabel}
         >
-          <div className="space-y-2 border-b border-[var(--border)] p-3">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={busy}
-              className={`flex w-full items-center gap-3 rounded-xl border border-dashed px-3 py-2.5 text-left transition-colors ${
-                isDragging
-                  ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
-                  : "border-[var(--border-strong)] bg-[var(--bg-elevated)]/75 hover:border-[var(--accent)] hover:bg-[var(--accent-wash)]/50"
-              }`}
-            >
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-wash)] text-[var(--accent-ink)]">
-                <FileUp className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-semibold text-[var(--ink)]">
-                  {t.landing.dropzoneHint}
-                </span>
-                <span className="block truncate font-mono text-[12px] text-[var(--ink-muted)]">
-                  {t.landing.dropzoneSubhint}
-                </span>
-              </span>
-            </button>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]"
-                strokeWidth={1.75}
-              />
-              <input
-                ref={searchInputRef}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.register.searchPlaceholder}
-                aria-label={t.register.searchAria}
-                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] py-1.5 pl-8 pr-8 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
-              />
-              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 sm:inline-flex">
-                /
-              </kbd>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label={t.register.filterStatusAria}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="">{t.register.allStatus}</option>
-                <option value="failed">{t.register.statusFailed}</option>
-                <option value="quarantined">{t.register.statusQuarantined}</option>
-                <option value="processing">{t.register.statusProcessing}</option>
-                <option value="processed">{t.register.statusProcessed}</option>
-                <option value="scanned_needs_ocr">{t.register.statusNeedsOcr}</option>
-              </select>
-              <select
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                aria-label={t.register.filterTypeAria}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="">{t.register.allTypes}</option>
-                <option value="invoice">{t.register.typeInvoice}</option>
-                <option value="contract">{t.register.typeContract}</option>
-                <option value="act">{t.register.typeAct}</option>
-              </select>
-              <select
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as SortMode)}
-                aria-label={t.register.sortAria}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="action">{t.register.actionFirst}</option>
-                <option value="newest">{t.register.newest}</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto">
-            {loading ? (
-              <div className="divide-y divide-[var(--border)]">
-                {[0, 1, 2].map((idx) => (
-                  <div key={idx} className="space-y-2 p-3.5">
-                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-[var(--border)]" />
-                    <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--border)]" />
-                  </div>
-                ))}
+          {!loading && docs.length === 0 ? (
+            <>
+              <div className="border-b border-[var(--border)] px-4 py-3.5 text-[14px] font-semibold text-[var(--ink)]">
+                {t.register.sidebarHeading(0)}
               </div>
-            ) : displayedDocs.length === 0 ? (
-              <div className="p-4 text-[14.5px] text-[var(--ink-secondary)]">
-                <p className="font-semibold text-[var(--ink)]">
-                  {docs.length === 0 ? t.register.noDocsTitle : t.register.noMatchTitle}
+              <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+                <Inbox
+                  className="h-8 w-8 text-[var(--ink-muted)]/70"
+                  strokeWidth={1.6}
+                  aria-hidden
+                />
+                <p className="mt-3 text-[14px] leading-relaxed text-[var(--ink-muted)]">
+                  {t.register.sidebarEmptyHint}
                 </p>
-                <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--ink-muted)]">
-                  {docs.length === 0 ? t.register.noDocsHint : t.register.noMatchHint}
-                </p>
-                {docs.length === 0 && (
-                  <div className="mt-3 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={busy}
-                      className="rounded-md bg-[var(--accent)] px-3 py-2 text-[13.5px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
-                    >
-                      {t.register.uploadPdfMax}
-                    </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-2 border-b border-[var(--border)] p-3">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]"
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    ref={searchInputRef}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t.register.searchPlaceholder}
+                    aria-label={t.register.searchAria}
+                    className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] py-1.5 pl-8 pr-8 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
+                  />
+                  <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 sm:inline-flex">
+                    /
+                  </kbd>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    aria-label={t.register.filterStatusAria}
+                    className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="">{t.register.allStatus}</option>
+                    <option value="failed">{t.register.statusFailed}</option>
+                    <option value="quarantined">{t.register.statusQuarantined}</option>
+                    <option value="processing">{t.register.statusProcessing}</option>
+                    <option value="processed">{t.register.statusProcessed}</option>
+                    <option value="scanned_needs_ocr">{t.register.statusNeedsOcr}</option>
+                  </select>
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    aria-label={t.register.filterTypeAria}
+                    className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="">{t.register.allTypes}</option>
+                    <option value="invoice">{t.register.typeInvoice}</option>
+                    <option value="contract">{t.register.typeContract}</option>
+                    <option value="act">{t.register.typeAct}</option>
+                  </select>
+                </div>
+                <select
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as SortMode)}
+                  aria-label={t.register.sortAria}
+                  className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="action">{t.register.actionFirst}</option>
+                  <option value="newest">{t.register.newest}</option>
+                </select>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                {loading ? (
+                  <div className="divide-y divide-[var(--border)]">
+                    {[0, 1, 2].map((idx) => (
+                      <div key={idx} className="space-y-2 p-3.5">
+                        <div className="h-3.5 w-3/4 animate-pulse rounded bg-[var(--border)]" />
+                        <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--border)]" />
+                      </div>
+                    ))}
                   </div>
+                ) : displayedDocs.length === 0 ? (
+                  <div className="p-4 text-[14.5px] text-[var(--ink-secondary)]">
+                    <p className="font-semibold text-[var(--ink)]">
+                      {t.register.noMatchTitle}
+                    </p>
+                    <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--ink-muted)]">
+                      {t.register.noMatchHint}
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[var(--border)]">
+                    {displayedDocs.map((item) => {
+                      const active = selectedId === item.document_id;
+                      const needsBadge = item.status !== "processed";
+                      const hasUnreviewedDiscrepancy =
+                        item.status === "processed" &&
+                        item.is_valid === false &&
+                        !item.human_review_decision;
+                      const reviewBadgeStatus =
+                        item.status === "processed" &&
+                        !item.human_review_decision &&
+                        !hasUnreviewedDiscrepancy &&
+                        (item.review_status === "needs_review" ||
+                          item.review_status === "ambiguous" ||
+                          item.review_status === "rejected")
+                          ? item.review_status
+                          : null;
+                      const docTypeDisplay = item.document_type
+                        ? (t.badges.labels[item.document_type] ?? item.document_type)
+                        : null;
+                      return (
+                        <li key={item.document_id}>
+                          <button
+                            type="button"
+                            onClick={() => void handleSelect(item.document_id)}
+                            aria-current={active ? "true" : undefined}
+                            className={`block w-full border-l-[3px] px-3.5 py-3 text-left transition-colors duration-150 ${
+                              active
+                                ? "border-l-[var(--accent)] bg-[var(--accent-wash)]"
+                                : "border-l-transparent hover:bg-[var(--bg-hover)]"
+                            }`}
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="truncate text-[14.5px] font-medium text-[var(--ink)]">
+                                {item.filename}
+                              </span>
+                              <span className="shrink-0 font-mono text-[12.5px] font-medium text-[var(--ink)] tabular-nums">
+                                {formatCompactMoney(item.total_amount, item.currency)}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2 text-[13.5px] text-[var(--ink-secondary)]">
+                              <span className="truncate">
+                                {item.supplier_name || docTypeDisplay || t.register.unclassified}
+                              </span>
+                              {item.invoice_date ? (
+                                <span className="shrink-0 font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
+                                  {item.invoice_date}
+                                </span>
+                              ) : null}
+                            </div>
+                            {(needsBadge ||
+                              hasUnreviewedDiscrepancy ||
+                              reviewBadgeStatus ||
+                              item.human_review_decision) && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {needsBadge ? <StatusBadge value={item.status} locale={locale} /> : null}
+                                {hasUnreviewedDiscrepancy ? (
+                                  <StatusBadge value="discrepancy" locale={locale} />
+                                ) : null}
+                                {reviewBadgeStatus ? (
+                                  <StatusBadge value={reviewBadgeStatus} locale={locale} />
+                                ) : null}
+                                {item.human_review_decision ? (
+                                  <StatusBadge
+                                    value={item.human_review_decision}
+                                    prefix={t.badges.auditPrefix}
+                                    locale={locale}
+                                  />
+                                ) : null}
+                              </div>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
               </div>
-            ) : (
-              <ul className="divide-y divide-[var(--border)]">
-                {displayedDocs.map((item) => {
-                  const active = selectedId === item.document_id;
-                  const needsBadge = item.status !== "processed";
-                  const hasUnreviewedDiscrepancy =
-                    item.status === "processed" &&
-                    item.is_valid === false &&
-                    !item.human_review_decision;
-                  const reviewBadgeStatus =
-                    item.status === "processed" &&
-                    !item.human_review_decision &&
-                    !hasUnreviewedDiscrepancy &&
-                    (item.review_status === "needs_review" ||
-                      item.review_status === "ambiguous" ||
-                      item.review_status === "rejected")
-                      ? item.review_status
-                      : null;
-                  const docTypeDisplay = item.document_type
-                    ? (t.badges.labels[item.document_type] ?? item.document_type)
-                    : null;
-                  return (
-                    <li key={item.document_id}>
-                      <button
-                        type="button"
-                        onClick={() => void handleSelect(item.document_id)}
-                        aria-current={active ? "true" : undefined}
-                        className={`block w-full border-l-[3px] px-3.5 py-3 text-left transition-colors duration-150 ${
-                          active
-                            ? "border-l-[var(--accent)] bg-[var(--accent-wash)]"
-                            : "border-l-transparent hover:bg-[var(--bg-hover)]"
-                        }`}
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-[14.5px] font-medium text-[var(--ink)]">
-                            {item.filename}
-                          </span>
-                          <span className="shrink-0 font-mono text-[12.5px] font-medium text-[var(--ink)] tabular-nums">
-                            {formatCompactMoney(item.total_amount, item.currency)}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2 text-[13.5px] text-[var(--ink-secondary)]">
-                          <span className="truncate">
-                            {item.supplier_name || docTypeDisplay || t.register.unclassified}
-                          </span>
-                          {item.invoice_date ? (
-                            <span className="shrink-0 font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
-                              {item.invoice_date}
-                            </span>
-                          ) : null}
-                        </div>
-                        {(needsBadge ||
-                          hasUnreviewedDiscrepancy ||
-                          reviewBadgeStatus ||
-                          item.human_review_decision) && (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            {needsBadge ? <StatusBadge value={item.status} locale={locale} /> : null}
-                            {hasUnreviewedDiscrepancy ? (
-                              <StatusBadge value="discrepancy" locale={locale} />
-                            ) : null}
-                            {reviewBadgeStatus ? (
-                              <StatusBadge value={reviewBadgeStatus} locale={locale} />
-                            ) : null}
-                            {item.human_review_decision ? (
-                              <StatusBadge
-                                value={item.human_review_decision}
-                                prefix={t.badges.auditPrefix}
-                                locale={locale}
-                              />
-                            ) : null}
-                          </div>
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+            </>
+          )}
         </aside>
 
         {/* Right Document Dossier */}
@@ -806,25 +784,35 @@ export function WorkbenchClient() {
               locale={locale}
             />
           ) : (
-            <div className="flex h-full min-h-[460px] flex-col justify-center px-6 py-12 sm:px-12">
-              <div className="max-w-xl">
-                <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
+            <div className="relative flex h-full min-h-[calc(100vh-120px)] items-center justify-center px-6 py-12">
+              <div
+                className="pointer-events-none absolute h-72 w-72 rounded-full bg-[var(--accent)]/12 blur-3xl"
+                aria-hidden
+              />
+              <div
+                className={`relative w-full max-w-lg rounded-3xl border border-dashed p-10 text-center backdrop-blur-md transition-colors ${
+                  isDragging
+                    ? "border-[var(--accent)] bg-[var(--accent-wash)]"
+                    : "border-[var(--border-strong)] bg-[var(--glass-bg)] hover:border-[var(--accent-border)]"
+                }`}
+              >
+                <span className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-wash)] text-[var(--accent)]">
+                  <FileUp className="h-6 w-6" strokeWidth={1.9} />
+                </span>
+                <h2 className="mt-5 text-[22px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-[24px]">
                   {t.emptyState.title}
                 </h2>
-                <p className="mt-2 text-[15px] leading-relaxed text-[var(--ink-secondary)]">
+                <p className="mx-auto mt-2 max-w-[40ch] text-[15px] leading-relaxed text-[var(--ink-secondary)]">
                   {t.emptyState.subtitle}
                 </p>
-
-                <div className="mt-6 flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={busy}
-                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[14.5px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
-                  >
-                    {t.emptyState.uploadPdfMax}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
+                  className="btn-primary-glow mt-7 inline-flex h-11 items-center gap-2 rounded-full px-7 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  <span>{busy ? t.topBar.processing : t.emptyState.choosePdf}</span>
+                </button>
               </div>
             </div>
           )}

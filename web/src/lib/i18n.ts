@@ -51,12 +51,15 @@ export interface UiMessages {
     uploadPdfMax: string;
     unclassified: string;
     dismissMessage: string;
+    sidebarHeading: (n: number) => string;
+    sidebarEmptyHint: string;
   };
   emptyState: {
     dossierAria: string;
     title: string;
     subtitle: string;
     uploadPdfMax: string;
+    choosePdf: string;
   };
   banners: {
     onlyPdfError: string;
@@ -316,13 +319,15 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       uploadPdfMax: "Загрузить PDF (до 4 МБ)",
       unclassified: "Без типа",
       dismissMessage: "Закрыть уведомление",
+      sidebarHeading: (n) => `Документы · ${n}`,
+      sidebarEmptyHint: "Загруженные файлы появятся здесь",
     },
     emptyState: {
       dossierAria: "Карточка документа",
-      title: "Панель аудита финансовых документов",
-      subtitle:
-        "Проверяйте извлечение счетов и договоров, БИН/ИИН, IBAN и НДС РК (16% / 12% / 5% / 10%), фиксируйте решения аудитора и задавайте вопросы по документам через Hybrid RAG.",
+      title: "Загрузите первый PDF для аудита",
+      subtitle: "Перетащите файл сюда или выберите с диска (до 4 МБ)",
       uploadPdfMax: "Загрузить PDF (до 4 МБ)",
+      choosePdf: "Выбрать PDF",
     },
     banners: {
       onlyPdfError: "Поддерживаются только PDF-файлы. Выберите файл .pdf и повторите попытку.",
@@ -742,13 +747,15 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       uploadPdfMax: "PDF жүктеу (4 МБ дейін)",
       unclassified: "Түрі белгісіз",
       dismissMessage: "Хабарламаны жабу",
+      sidebarHeading: (n) => `Құжаттар · ${n}`,
+      sidebarEmptyHint: "Жүктелген файлдар осында пайда болады",
     },
     emptyState: {
       dossierAria: "Құжат карточкасы",
-      title: "Қаржылық құжаттар аудитінің панелі",
-      subtitle:
-        "Шоттар мен шарттардан деректерді шығаруды, ҚР БСН/ЖСН, IBAN және ҚҚС (16% / 12% / 5% / 10%) есебін тексеріңіз, аудитор шешімін тіркеп, Hybrid RAG арқылы сұрақ қойыңыз.",
+      title: "Аудит үшін алғашқы PDF жүктеңіз",
+      subtitle: "Файлды осында апарыңыз немесе дискіден таңдаңыз (4 МБ дейін)",
       uploadPdfMax: "PDF жүктеу (4 МБ дейін)",
+      choosePdf: "PDF таңдау",
     },
     banners: {
       onlyPdfError: "Тек PDF файлдары қолдау көрсетіледі. .pdf файлын таңдап, қайта көріңіз.",
@@ -1168,13 +1175,15 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       uploadPdfMax: "Upload PDF (4 MB max)",
       unclassified: "Unclassified",
       dismissMessage: "Dismiss message",
+      sidebarHeading: (n) => `Documents · ${n}`,
+      sidebarEmptyHint: "Uploaded files will appear here",
     },
     emptyState: {
       dossierAria: "Document dossier",
-      title: "Financial document compliance workbench",
-      subtitle:
-        "Inspect invoice and contract extractions, check Kazakhstan BIN/IIN, IBAN, and KZ VAT (16% / 12% / 5% / 10%) math, log immutable HITL decisions, and query clauses with grounded Hybrid RAG.",
+      title: "Upload your first PDF for audit",
+      subtitle: "Drop a file here or choose from your computer (up to 4 MB)",
       uploadPdfMax: "Upload PDF (4 MB max)",
+      choosePdf: "Choose PDF",
     },
     banners: {
       onlyPdfError: "Only PDF files are supported. Choose a .pdf document and try again.",
