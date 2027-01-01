@@ -469,24 +469,24 @@ export default function LandingPage() {
                 </p>
               </div>
 
-              <ol className="mt-6 grid grid-cols-1 gap-3 lg:grid-cols-5 lg:gap-4">
+              <ol className="mt-6 grid grid-cols-1 gap-3 lg:grid-cols-5 lg:gap-5">
                 {l.pipelineStages.map((stage, idx) => {
                   const Icon = STAGE_ICONS[idx] ?? FileCheck2;
                   const isLast = idx === l.pipelineStages.length - 1;
                   return (
                     <li key={stage.num} className="relative flex flex-col">
-                      <div className="relative flex h-full flex-col rounded-2xl bg-gradient-to-br from-[#38bdf8] via-[#22b8f0] to-[#0ea5e9] p-4 text-[#041824] shadow-[0_14px_30px_-14px_rgba(14,165,233,0.55)] transition-transform duration-200 hover:-translate-y-0.5 sm:p-5">
+                      <div className="relative flex h-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/65 p-4 transition-colors hover:border-[var(--accent-border)] sm:p-5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[#041824]/15 bg-[#041824]/12 px-2.5 py-1 text-[12px] font-bold text-[#041824]">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[var(--btn-primary-bg)] px-2.5 py-1 text-[12px] font-bold text-[var(--btn-primary-ink)] shadow-sm">
                             {stage.num} · {stage.title}
                           </span>
                           <Icon
-                            className="h-4 w-4 shrink-0 text-[#041824]/75"
-                            strokeWidth={2}
+                            className="h-4 w-4 shrink-0 text-[var(--accent)]"
+                            strokeWidth={1.85}
                             aria-hidden
                           />
                         </div>
-                        <p className="mt-3 text-[14px] font-medium leading-relaxed text-[#041824]/88">
+                        <p className="mt-3.5 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
                           {stage.desc}
                         </p>
                       </div>
@@ -494,7 +494,7 @@ export default function LandingPage() {
                       {!isLast ? (
                         <>
                           <span
-                            className="pointer-events-none absolute -right-3.5 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--accent)] bg-[var(--bg)] text-[var(--accent)] shadow-md lg:flex"
+                            className="pointer-events-none absolute -right-4 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--bg)] text-[var(--accent)] shadow-sm lg:flex"
                             aria-hidden="true"
                           >
                             <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.3} />
