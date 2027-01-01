@@ -694,11 +694,8 @@ export default function LandingPage() {
               </div>
               <div className="px-6 py-4">
                 <div className="text-[12.5px] font-medium text-[var(--ink-muted)]">{l.statModel}</div>
-                <div
-                  className="mt-0.5 truncate font-mono text-[15px] font-bold text-[var(--accent)]"
-                  title={health?.model ?? ""}
-                >
-                  {health?.model ? health.model.replace(/^gemini-/, "") : "—"}
+                <div className="mt-0.5 truncate font-mono text-[15px] font-bold text-[var(--accent)]">
+                  {l.statPiiActive}
                 </div>
               </div>
             </div>
