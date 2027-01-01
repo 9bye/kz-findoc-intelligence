@@ -600,28 +600,20 @@ export function DocumentInspector({
             {doc.extracted && (
               <section className="space-y-4">
                 <div className="surface-card overflow-hidden rounded-xl">
-                  <div
-                    className="h-[2px] w-full"
-                    style={{
-                      background:
-                        "linear-gradient(90deg, var(--accent-strong) 0%, var(--accent) 60%, var(--gold) 100%)",
-                    }}
-                    aria-hidden
-                  />
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-subtle)]/60 px-4 py-3">
                     <div>
                       <h3 className="text-[12px] font-medium text-[var(--ink-muted)]">
                         {t.extractedRecord}
                       </h3>
                       {effective.vat_mode ? (
-                        <span className="mt-1 inline-flex items-center rounded-md border border-[var(--gold-border)] bg-[var(--gold-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--gold-ink)]">
+                        <span className="mt-1 inline-flex items-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-wash)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-ink)]">
                           {formatVatMode(effective.vat_mode, locale)}
                         </span>
                       ) : null}
                     </div>
                     {effective.total_amount !== undefined && effective.total_amount !== null ? (
                       <div className="flex flex-col items-end gap-1">
-                        <div className="text-accent-gradient font-mono text-[24px] font-semibold tracking-[-0.03em] tabular-nums sm:text-[28px]">
+                        <div className="font-mono text-[24px] font-semibold tracking-[-0.03em] text-[var(--ink)] tabular-nums sm:text-[28px]">
                           {formatMoney(effective.total_amount, currency)}
                         </div>
                         {hasTotalOverride ? (

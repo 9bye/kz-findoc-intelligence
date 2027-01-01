@@ -5,15 +5,10 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
-  Calculator,
   Check,
   FileSearch,
-  FileText,
   Lock,
-  MessageSquareText,
   Moon,
-  ShieldCheck,
-  Sparkles,
   Sun,
 } from "lucide-react";
 import {
@@ -51,8 +46,6 @@ const PII_SAMPLES = [
   { label: "Phone", raw: "+7 701 555 01 92", masked: "[KZ_PHONE_1]" },
 ];
 
-const BENCHMARK_BARS = [99.2, 100, 100, 92];
-
 const VAT_CHIPS = [
   { rate: "16%", highlight: true },
   { rate: "10%", highlight: false },
@@ -60,8 +53,6 @@ const VAT_CHIPS = [
   { rate: "12%", highlight: false },
   { rate: "0%", highlight: false },
 ];
-
-const STEP_ICONS = [FileText, Calculator, MessageSquareText];
 
 function formatCompactMoney(amount: string | null, currency: string | null): string {
   if (!amount) return "—";
@@ -161,23 +152,23 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      {/* Frosted Sky Glass Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg-elevated)]/85 backdrop-blur-md">
+      {/* Clean Solid Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div className="flex items-center gap-7">
+          <div className="flex items-center gap-8">
             <Link
               href="/"
-              className="flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-85"
+              className="flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-80"
             >
-              <span className="logo-mark-glow inline-flex h-8 w-8 items-center justify-center rounded-lg">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <span className="logo-mark-glow inline-flex h-7 w-7 items-center justify-center rounded-md">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
                   <path
                     d="M6 6H18M6 12H14M6 18H11"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="2.2"
                     strokeLinecap="round"
                   />
-                  <circle cx="17.5" cy="17.5" r="2.25" fill="currentColor" fillOpacity="0.92" />
+                  <circle cx="17.5" cy="17.5" r="2.2" fill="currentColor" />
                 </svg>
               </span>
               <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
@@ -186,16 +177,16 @@ export default function LandingPage() {
             </Link>
 
             <nav className="hidden items-center gap-6 text-[13px] font-medium text-[var(--ink-secondary)] md:flex">
-              <a href="#how-it-works" className="transition-colors hover:text-[var(--accent-ink)]">
+              <a href="#how-it-works" className="transition-colors hover:text-[var(--ink)]">
                 {l.navHowItWorks}
               </a>
-              <a href="#recent" className="transition-colors hover:text-[var(--accent-ink)]">
+              <a href="#recent" className="transition-colors hover:text-[var(--ink)]">
                 {l.navRecent}
               </a>
-              <a href="#compliance" className="transition-colors hover:text-[var(--accent-ink)]">
+              <a href="#compliance" className="transition-colors hover:text-[var(--ink)]">
                 {l.navCompliance}
               </a>
-              <a href="#faq" className="transition-colors hover:text-[var(--accent-ink)]">
+              <a href="#faq" className="transition-colors hover:text-[var(--ink)]">
                 {l.navFaq}
               </a>
             </nav>
@@ -206,7 +197,7 @@ export default function LandingPage() {
             <div
               role="group"
               aria-label={t.topBar.languageGroupLabel}
-              className="inline-flex h-9 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5"
+              className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg-band)]"
             >
               {LOCALE_OPTIONS.map((opt) => {
                 const active = locale === opt.id;
@@ -218,9 +209,9 @@ export default function LandingPage() {
                     aria-label={opt.label}
                     aria-pressed={active}
                     title={opt.label}
-                    className={`rounded-md px-2 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                    className={`px-2 font-mono text-[11px] font-medium transition-colors duration-150 ${
                       active
-                        ? "bg-[var(--bg-elevated)] text-[var(--accent-ink)] shadow-sm"
+                        ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
                         : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                     }`}
                   >
@@ -234,7 +225,7 @@ export default function LandingPage() {
               type="button"
               onClick={toggleTheme}
               aria-label={theme === "dark" ? t.topBar.switchToLight : t.topBar.switchToDark}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" strokeWidth={1.75} />
@@ -249,7 +240,7 @@ export default function LandingPage() {
               rel="noreferrer"
               aria-label={l.contactTelegramAria}
               title="@rauanyan"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-wash)] px-2.5 text-[12px] font-medium text-[var(--accent-ink)] transition-colors duration-150 hover:border-[var(--accent)]/60"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
             >
               <TelegramIcon className="h-4 w-4 shrink-0" />
               <span className="hidden lg:inline">{l.contactTelegramShort}</span>
@@ -257,7 +248,7 @@ export default function LandingPage() {
 
             <Link
               href="/workspace"
-              className="btn-primary-glow hidden h-9 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-semibold sm:inline-flex"
+              className="btn-primary-glow hidden h-8 items-center gap-1.5 rounded-md px-3.5 text-[12px] font-semibold sm:inline-flex"
             >
               <span>{l.openWorkspace}</span>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
@@ -267,30 +258,27 @@ export default function LandingPage() {
       </header>
 
       <main>
-        {/* Airy Sky Hero + Interactive X-Ray Scanner */}
-        <section className="bg-fintech-grid border-b border-[var(--border)]">
+        {/* Clean Editorial Hero */}
+        <section className="border-b border-[var(--border)] bg-[var(--bg)]">
           <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-5 py-14 sm:px-8 lg:grid-cols-12 lg:items-center lg:gap-12 lg:py-20">
             <div className="lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/85 px-3.5 py-1.5 font-mono text-[11px] text-[var(--ink-secondary)] shadow-sm backdrop-blur-sm">
-                <span
-                  className="h-2 w-2 rounded-full bg-[var(--ok-ink)] animate-pulse-soft"
-                  aria-hidden
-                />
+              <div className="inline-flex items-center gap-2 font-mono text-[12px] text-[var(--ink-muted)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--ok-ink)]" aria-hidden />
                 <span>{health ? l.statusOnline(health.model) : l.statusOffline}</span>
               </div>
 
-              <h1 className="mt-6 text-[36px] font-semibold leading-[1.06] tracking-[-0.035em] text-[var(--ink)] sm:text-[48px]">
+              <h1 className="mt-5 text-[36px] font-semibold leading-[1.08] tracking-[-0.035em] text-[var(--ink)] sm:text-[46px]">
                 {l.heroTitle}
               </h1>
 
-              <p className="mt-5 max-w-[54ch] text-[15px] leading-relaxed text-[var(--ink-secondary)] sm:text-[16px]">
+              <p className="mt-5 max-w-[50ch] text-[15px] leading-relaxed text-[var(--ink-secondary)] sm:text-[16px]">
                 {l.heroLead}
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
                   href="/workspace"
-                  className="btn-primary-glow inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[14px] font-semibold"
+                  className="btn-primary-glow inline-flex h-11 items-center gap-2 rounded-lg px-5 text-[14px] font-semibold"
                 >
                   <span>{l.primaryCta}</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={2} />
@@ -300,9 +288,9 @@ export default function LandingPage() {
                   href={TELEGRAM_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-12 items-center gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-elevated)]/90 px-5 text-[14px] font-medium text-[var(--ink)] shadow-sm backdrop-blur-sm transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent-wash)]"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-4 text-[14px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-band)]"
                 >
-                  <TelegramIcon className="h-5 w-5 shrink-0" />
+                  <TelegramIcon className="h-4 w-4 shrink-0" />
                   <span>{l.contactTelegram}</span>
                 </a>
 
@@ -310,22 +298,17 @@ export default function LandingPage() {
                   href={REPO_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex h-12 items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/85 px-5 text-[14px] font-medium text-[var(--ink)] backdrop-blur-sm transition-colors duration-150 hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-11 items-center gap-1 px-2 text-[14px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:text-[var(--ink)]"
                 >
                   <span>{l.secondaryCta}</span>
                   <ArrowUpRight className="h-4 w-4 text-[var(--ink-muted)]" strokeWidth={1.75} />
                 </a>
               </div>
 
-              {/* Sky-tinted Feature Micro-Chips */}
-              <div className="mt-8 flex flex-wrap gap-2">
+              {/* Quiet capability index */}
+              <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--border)] pt-5 font-mono text-[12px] text-[var(--ink-muted)]">
                 {l.heroChips.map((chip) => (
-                  <span
-                    key={chip}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)]/80 px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-ink)]"
-                  >
-                    {chip}
-                  </span>
+                  <span key={chip}>{chip}</span>
                 ))}
               </div>
             </div>
@@ -336,15 +319,14 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Plain-Language "How It Works" Section */}
-        <section id="how-it-works" className="border-b border-[var(--border)] py-16 sm:py-20">
+        {/* How It Works — Sky-Tinted Editorial Band */}
+        <section id="how-it-works" className="border-b border-[var(--border)] bg-[var(--bg-band)] py-16 sm:py-20">
           <div className="mx-auto max-w-6xl px-5 sm:px-8">
             <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/30 bg-[var(--accent-wash)] px-3 py-1 text-[12px] font-medium text-[var(--accent-ink)]">
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={2} />
-                <span>{l.howItWorksEyebrow}</span>
-              </div>
-              <h2 className="mt-4 text-[26px] font-semibold tracking-[-0.025em] text-[var(--ink)] sm:text-[32px]">
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--accent-ink)]">
+                {l.howItWorksEyebrow}
+              </p>
+              <h2 className="mt-2.5 text-[26px] font-semibold tracking-[-0.025em] text-[var(--ink)] sm:text-[32px]">
                 {l.howItWorksTitle}
               </h2>
               <p className="mt-2.5 text-[15px] leading-relaxed text-[var(--ink-secondary)]">
@@ -352,59 +334,45 @@ export default function LandingPage() {
               </p>
             </div>
 
-            {/* 3 Clear Step Cards */}
-            <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
-              {l.howItWorksSteps.map((step, idx) => {
-                const Icon = STEP_ICONS[idx] ?? FileText;
-                return (
-                  <div
-                    key={step.num}
-                    className="surface-card flex flex-col justify-between rounded-2xl p-6 transition-colors hover:border-[var(--accent)]/50"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-wash)] text-[var(--accent-ink)]">
-                          <Icon className="h-5 w-5" strokeWidth={1.85} />
-                        </span>
-                        <span className="font-mono text-[13px] font-semibold text-[var(--accent)] tabular-nums">
-                          {step.num}
-                        </span>
-                      </div>
-                      <h3 className="mt-5 text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-                        {step.title}
-                      </h3>
-                      <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
-                        {step.desc}
-                      </p>
-                    </div>
-
-                    <div className="mt-6 flex items-center gap-2 border-t border-[var(--border)] pt-4 text-[12px] font-medium text-[var(--accent-ink)]">
-                      <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
-                      <span>{step.highlight}</span>
-                    </div>
+            {/* 3-Step Hairline Columns (no boxes inside boxes) */}
+            <div className="mt-10 grid grid-cols-1 gap-8 border-t border-[var(--border)] pt-8 md:grid-cols-3">
+              {l.howItWorksSteps.map((step) => (
+                <div key={step.num} className="flex flex-col justify-between">
+                  <div>
+                    <span className="font-mono text-[12px] font-semibold text-[var(--accent)] tabular-nums">
+                      {step.num}
+                    </span>
+                    <h3 className="mt-2 text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                      {step.title}
+                    </h3>
+                    <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                      {step.desc}
+                    </p>
                   </div>
-                );
-              })}
+                  <p className="mt-4 font-mono text-[12px] font-medium text-[var(--accent-ink)]">
+                    {step.highlight}
+                  </p>
+                </div>
+              ))}
             </div>
 
-            {/* Supported Document Types Strip */}
-            <div className="mt-8 rounded-2xl border border-[var(--border)] bg-[var(--bg-subtle)]/70 p-5 sm:p-6">
-              <h3 className="text-[14px] font-semibold text-[var(--ink)]">
-                {l.supportedDocsTitle}
-              </h3>
-              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            {/* Unified Supported Document Panel */}
+            <div className="mt-12 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]">
+              <div className="border-b border-[var(--border)] px-6 py-4">
+                <h3 className="text-[14px] font-semibold text-[var(--ink)]">
+                  {l.supportedDocsTitle}
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 divide-y divide-[var(--border)] md:grid-cols-3 md:divide-x md:divide-y-0">
                 {l.supportedDocs.map((doc) => (
-                  <div
-                    key={doc.title}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4"
-                  >
-                    <span className="inline-block rounded-md border border-[var(--accent)]/30 bg-[var(--accent-wash)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--accent-ink)]">
+                  <div key={doc.title} className="p-6">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">
                       {doc.tag}
                     </span>
-                    <div className="mt-2.5 text-[14px] font-semibold text-[var(--ink)]">
+                    <div className="mt-2 text-[15px] font-semibold text-[var(--ink)]">
                       {doc.title}
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                    <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                       {doc.desc}
                     </p>
                   </div>
@@ -412,32 +380,27 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Plain-Language 5-Stage Pipeline Flow */}
-            <div id="pipeline" className="surface-card mt-8 rounded-2xl p-6 sm:p-7">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div className="max-w-2xl">
-                  <h3 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-                    {l.pipelineHeading}
-                  </h3>
-                  <p className="mt-1 text-[14px] text-[var(--ink-secondary)]">
-                    {l.pipelineSubheading}
-                  </p>
-                </div>
+            {/* Clean 5-Stage Pipeline Strip */}
+            <div id="pipeline" className="mt-12 border-t border-[var(--border)] pt-8">
+              <div className="max-w-2xl">
+                <h3 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                  {l.pipelineHeading}
+                </h3>
+                <p className="mt-1 text-[14px] text-[var(--ink-secondary)]">
+                  {l.pipelineSubheading}
+                </p>
               </div>
 
-              <ol className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <ol className="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5">
                 {l.pipelineStages.map((stage) => (
-                  <li
-                    key={stage.num}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/55 p-4 transition-colors hover:border-[var(--accent)]/45 hover:bg-[var(--bg-subtle)]"
-                  >
-                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-wash)] font-mono text-[11px] font-semibold text-[var(--accent-ink)] tabular-nums">
+                  <li key={stage.num}>
+                    <span className="font-mono text-[12px] font-semibold text-[var(--accent)] tabular-nums">
                       {stage.num}
                     </span>
-                    <h4 className="mt-3 text-[13px] font-semibold text-[var(--ink)]">
+                    <h4 className="mt-1.5 text-[14px] font-semibold text-[var(--ink)]">
                       {stage.title}
                     </h4>
-                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
+                    <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                       {stage.desc}
                     </p>
                   </li>
@@ -447,8 +410,8 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Live Processed Files Showcase */}
-        <section id="recent" className="border-b border-[var(--border)] py-14 sm:py-16">
+        {/* Live Processed Files Ledger */}
+        <section id="recent" className="border-b border-[var(--border)] bg-[var(--bg)] py-16">
           <div className="mx-auto max-w-6xl px-5 sm:px-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="max-w-2xl">
@@ -461,14 +424,14 @@ export default function LandingPage() {
               </div>
               <Link
                 href="/workspace"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-[13px] font-medium text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-wash)]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-2 text-[13px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-band)]"
               >
                 <span>{l.viewAll}</span>
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
               </Link>
             </div>
 
-            <div className="surface-card mt-6 overflow-hidden rounded-2xl">
+            <div className="mt-6 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]">
               {loading ? (
                 <div className="divide-y divide-[var(--border)]">
                   {[0, 1, 2].map((i) => (
@@ -480,10 +443,11 @@ export default function LandingPage() {
                 </div>
               ) : recentDocs.length === 0 ? (
                 <div className="px-6 py-12 text-center">
-                  <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--accent)]/30 bg-[var(--accent-wash)] text-[var(--accent-ink)]">
-                    <FileSearch className="h-6 w-6" strokeWidth={1.75} />
-                  </span>
-                  <p className="mx-auto mt-4 max-w-md text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                  <FileSearch
+                    className="mx-auto h-7 w-7 text-[var(--ink-muted)]"
+                    strokeWidth={1.5}
+                  />
+                  <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[var(--ink-secondary)]">
                     {l.emptyLedger}
                   </p>
                   <Link
@@ -529,7 +493,7 @@ export default function LandingPage() {
                       <li key={doc.document_id}>
                         <Link
                           href={`/workspace?doc=${encodeURIComponent(doc.document_id)}`}
-                          className={`group flex flex-wrap items-center justify-between gap-4 border-l-[3px] px-5 py-4 transition-colors duration-150 hover:bg-[var(--bg-subtle)] ${accentBar}`}
+                          className={`group flex flex-wrap items-center justify-between gap-4 border-l-[3px] px-5 py-4 transition-colors duration-150 hover:bg-[var(--bg-band)] ${accentBar}`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2.5">
@@ -555,7 +519,7 @@ export default function LandingPage() {
                               {formatCompactMoney(doc.total_amount, doc.currency)}
                             </span>
                             <ArrowRight
-                              className="h-4 w-4 text-[var(--ink-muted)] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--accent-ink)]"
+                              className="h-4 w-4 text-[var(--ink-muted)] transition-colors duration-150 group-hover:text-[var(--accent-ink)]"
                               strokeWidth={2}
                             />
                           </div>
@@ -566,7 +530,7 @@ export default function LandingPage() {
                 </ul>
               )}
 
-              <div className="grid grid-cols-3 divide-x divide-[var(--border)] border-t border-[var(--border)] bg-[var(--bg-subtle)]/70">
+              <div className="grid grid-cols-3 divide-x divide-[var(--border)] border-t border-[var(--border)] bg-[var(--bg-band)]">
                 <div className="px-5 py-3.5">
                   <div className="text-[11px] font-medium text-[var(--ink-muted)]">{l.statDocs}</div>
                   <div className="mt-0.5 font-mono text-[16px] font-semibold text-[var(--ink)] tabular-nums">
@@ -588,7 +552,7 @@ export default function LandingPage() {
                     {l.statModel}
                   </div>
                   <div
-                    className="mt-0.5 truncate font-mono text-[14px] font-semibold text-[var(--accent-ink)]"
+                    className="mt-0.5 truncate font-mono text-[14px] font-semibold text-[var(--ink)]"
                     title={health?.model ?? ""}
                   >
                     {health?.model ? health.model.replace(/^gemini-/, "") : "—"}
@@ -599,16 +563,16 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Compliance, PII Shield & Verified Benchmarks */}
-        <section id="compliance" className="border-b border-[var(--border)] py-14 sm:py-16">
-          <div className="mx-auto max-w-6xl space-y-5 px-5 sm:px-8">
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* 2026 Kazakhstan Tax Code Card */}
-              <div className="surface-card rounded-2xl p-6 sm:p-7 lg:col-span-7">
-                <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
+        {/* Compliance, PII Shield & Unified Benchmarks Bar */}
+        <section id="compliance" className="border-b border-[var(--border)] bg-[var(--bg-band)] py-16 sm:py-20">
+          <div className="mx-auto max-w-6xl px-5 sm:px-8">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+              {/* 2026 Kazakhstan Tax Code */}
+              <div className="lg:col-span-7">
+                <h2 className="text-[24px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
                   {l.taxCardTitle}
                 </h2>
-                <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                <p className="mt-2 max-w-[56ch] text-[14px] leading-relaxed text-[var(--ink-secondary)]">
                   {l.taxCardSubtitle}
                 </p>
 
@@ -616,10 +580,10 @@ export default function LandingPage() {
                   {VAT_CHIPS.map((chip) => (
                     <span
                       key={chip.rate}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[13px] font-semibold tabular-nums ${
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono text-[13px] font-semibold tabular-nums ${
                         chip.highlight
-                          ? "border-[var(--accent)]/45 bg-[var(--accent-wash)] text-[var(--accent-ink)]"
-                          : "border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
+                          ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-ink)]"
+                          : "border border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]"
                       }`}
                     >
                       <span>{chip.rate}</span>
@@ -632,20 +596,19 @@ export default function LandingPage() {
                   ))}
                 </div>
 
-                <ul className="mt-6 grid grid-cols-1 gap-4 border-t border-[var(--border)] pt-5 sm:grid-cols-2">
+                <ul className="mt-7 grid grid-cols-1 gap-5 border-t border-[var(--border)] pt-6 sm:grid-cols-2">
                   {l.complianceChecks.map((check) => (
                     <li key={check.title} className="flex items-start gap-2.5">
-                      <span
-                        className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                      <Check
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]"
+                        strokeWidth={2.25}
                         aria-hidden
-                      >
-                        <Check className="h-3 w-3" strokeWidth={2.5} />
-                      </span>
+                      />
                       <div>
-                        <div className="text-[13px] font-semibold text-[var(--ink)]">
+                        <div className="text-[14px] font-semibold text-[var(--ink)]">
                           {check.title}
                         </div>
-                        <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
+                        <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                           {check.desc}
                         </p>
                       </div>
@@ -654,52 +617,52 @@ export default function LandingPage() {
                 </ul>
               </div>
 
-              {/* PII Redaction Visual Card */}
-              <div className="surface-card flex flex-col justify-between rounded-2xl p-6 sm:p-7 lg:col-span-5">
-                <div>
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]">
-                    <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
-                  </span>
-                  <h3 className="mt-4 text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-                    {l.piiCardTitle}
-                  </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                    {l.piiCardSubtitle}
-                  </p>
-                </div>
-
-                <div className="mt-6 space-y-2.5">
-                  {PII_SAMPLES.map((item) => (
-                    <div
-                      key={item.label}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/70 px-3.5 py-3 font-mono text-[12px]"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-sans text-[10px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
-                          {item.label}
-                        </div>
-                        <div className="truncate text-[var(--ink-muted)] line-through">
-                          {item.raw}
-                        </div>
-                      </div>
-                      <ArrowRight
-                        className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                        strokeWidth={2}
-                      />
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--ok-ink)]">
-                        <Lock className="h-3 w-3" strokeWidth={2} />
-                        {item.masked}
-                      </span>
+              {/* Clean Tabular PII Redaction Sheet */}
+              <div className="lg:col-span-5">
+                <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]">
+                  <div className="border-b border-[var(--border)] px-5 py-4">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ink)]">
+                      <Lock className="h-4 w-4 text-[var(--ok-ink)]" strokeWidth={1.85} />
+                      <h3>{l.piiCardTitle}</h3>
                     </div>
-                  ))}
+                    <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                      {l.piiCardSubtitle}
+                    </p>
+                  </div>
+
+                  <dl className="divide-y divide-[var(--border)] font-mono text-[12px]">
+                    {PII_SAMPLES.map((item) => (
+                      <div
+                        key={item.label}
+                        className="flex items-center justify-between gap-3 px-5 py-3.5"
+                      >
+                        <div className="min-w-0">
+                          <dt className="font-sans text-[11px] font-medium text-[var(--ink-muted)]">
+                            {item.label}
+                          </dt>
+                          <dd className="truncate text-[var(--ink-muted)] line-through">
+                            {item.raw}
+                          </dd>
+                        </div>
+                        <ArrowRight
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]"
+                          strokeWidth={1.75}
+                          aria-hidden
+                        />
+                        <span className="shrink-0 font-semibold text-[var(--ok-ink)]">
+                          {item.masked}
+                        </span>
+                      </div>
+                    ))}
+                  </dl>
                 </div>
               </div>
             </div>
 
-            {/* Verified Benchmarks Card */}
-            <div className="surface-card rounded-2xl p-6 sm:p-7">
-              <div className="max-w-2xl">
-                <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
+            {/* Unified 4-Column Verified Benchmarks Bar (no gradient text, no fake bars) */}
+            <div className="mt-12 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]">
+              <div className="border-b border-[var(--border)] px-6 py-5">
+                <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
                   {l.benchmarksHeading}
                 </h2>
                 <p className="mt-1 text-[14px] text-[var(--ink-secondary)]">
@@ -707,32 +670,18 @@ export default function LandingPage() {
                 </p>
               </div>
 
-              <dl className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {l.benchmarks.map((item, idx) => (
-                  <div
-                    key={item.label}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/60 p-4"
-                  >
-                    <dd className="text-accent-gradient inline-block font-mono text-[32px] font-semibold tracking-[-0.04em] tabular-nums">
+              <dl className="grid grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-2 sm:divide-x lg:grid-cols-4 lg:divide-y-0">
+                {l.benchmarks.map((item) => (
+                  <div key={item.label} className="p-6">
+                    <dd className="font-mono text-[32px] font-semibold tracking-[-0.03em] text-[var(--ink)] tabular-nums">
                       {item.value}
                     </dd>
-                    <dt className="mt-1 text-[13px] font-semibold text-[var(--ink)]">
+                    <dt className="mt-1.5 text-[13px] font-semibold text-[var(--ink)]">
                       {item.label}
                     </dt>
-                    <p className="mt-0.5 text-[12px] text-[var(--ink-muted)]">{item.context}</p>
-                    <div
-                      className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]"
-                      aria-hidden
-                    >
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${BENCHMARK_BARS[idx] ?? 95}%`,
-                          background:
-                            "linear-gradient(90deg, var(--accent) 0%, var(--accent-strong) 60%, var(--sky-vivid) 100%)",
-                        }}
-                      />
-                    </div>
+                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                      {item.context}
+                    </p>
                   </div>
                 ))}
               </dl>
@@ -740,46 +689,38 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Interactive FAQ Section */}
-        <section id="faq" className="py-16 sm:py-20">
-          <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12">
+        {/* Clean Editorial FAQ Section */}
+        <section id="faq" className="border-b border-[var(--border)] bg-[var(--bg)] py-16 sm:py-20">
+          <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12">
             <div className="lg:col-span-4">
               <div className="lg:sticky lg:top-24">
-                <span className="inline-flex items-center rounded-full border border-[var(--accent)]/30 bg-[var(--accent-wash)] px-3 py-1 text-[12px] font-medium text-[var(--accent-ink)]">
+                <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--accent-ink)]">
                   {l.faqEyebrow}
-                </span>
-                <h2 className="mt-4 text-[26px] font-semibold tracking-[-0.025em] text-[var(--ink)] sm:text-[32px]">
+                </p>
+                <h2 className="mt-2.5 text-[26px] font-semibold tracking-[-0.025em] text-[var(--ink)] sm:text-[32px]">
                   {l.faqHeading}
                 </h2>
                 <p className="mt-2.5 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
                   {l.faqSubheading}
                 </p>
 
-                <div className="mt-6 rounded-2xl border border-[var(--accent)]/30 bg-[var(--bg-subtle)]/80 p-5">
-                  <div className="text-[14px] font-semibold text-[var(--ink)]">
-                    {l.faqCtaTitle}
-                  </div>
-                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                    {l.faqCtaBody}
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                    <Link
-                      href="/workspace"
-                      className="btn-primary-glow inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold"
-                    >
-                      <span>{l.openWorkspace}</span>
-                      <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-                    </Link>
-                    <a
-                      href={TELEGRAM_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-elevated)] px-3.5 text-[13px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-wash)]"
-                    >
-                      <TelegramIcon className="h-4 w-4 shrink-0" />
-                      <span>{l.contactTelegram}</span>
-                    </a>
-                  </div>
+                <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-[var(--border)] pt-6">
+                  <Link
+                    href="/workspace"
+                    className="btn-primary-glow inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[13px] font-semibold"
+                  >
+                    <span>{l.openWorkspace}</span>
+                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+                  </Link>
+                  <a
+                    href={TELEGRAM_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-[13px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-band)]"
+                  >
+                    <TelegramIcon className="h-4 w-4 shrink-0" />
+                    <span>{l.contactTelegram}</span>
+                  </a>
                 </div>
               </div>
             </div>
@@ -790,39 +731,29 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Sky-Cyan Luminous Closing CTA Band */}
-        <section className="pb-16">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div
-              className="overflow-hidden rounded-2xl p-[1px]"
-              style={{
-                background:
-                  "linear-gradient(120deg, var(--accent), var(--accent-strong), var(--sky-vivid))",
-              }}
-            >
-              <div className="bg-fintech-grid flex flex-col items-start justify-between gap-6 rounded-[15px] bg-[var(--bg-elevated)] px-6 py-10 sm:px-10 md:flex-row md:items-center">
-                <div className="max-w-xl">
-                  <h2 className="text-[24px] font-semibold tracking-[-0.025em] text-[var(--ink)] sm:text-[28px]">
-                    {l.closingTitle}
-                  </h2>
-                  <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
-                    {l.closingSubtitle}
-                  </p>
-                </div>
-                <Link
-                  href="/workspace"
-                  className="btn-primary-glow inline-flex h-12 shrink-0 items-center gap-2 rounded-xl px-6 text-[14px] font-semibold"
-                >
-                  <span>{l.closingCta}</span>
-                  <ArrowRight className="h-4 w-4" strokeWidth={2} />
-                </Link>
-              </div>
+        {/* Quiet Closing CTA Band */}
+        <section className="border-b border-[var(--border)] bg-[var(--bg-band)] py-14">
+          <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 sm:px-8 md:flex-row md:items-center">
+            <div className="max-w-xl">
+              <h2 className="text-[24px] font-semibold tracking-[-0.025em] text-[var(--ink)] sm:text-[28px]">
+                {l.closingTitle}
+              </h2>
+              <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                {l.closingSubtitle}
+              </p>
             </div>
+            <Link
+              href="/workspace"
+              className="btn-primary-glow inline-flex h-11 shrink-0 items-center gap-2 rounded-lg px-5 text-[14px] font-semibold"
+            >
+              <span>{l.closingCta}</span>
+              <ArrowRight className="h-4 w-4" strokeWidth={2} />
+            </Link>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-[var(--border)] bg-[var(--bg-elevated)]/70">
+      <footer className="bg-[var(--bg)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-[12px] text-[var(--ink-muted)] sm:px-8">
           <span className="font-mono text-[11px]">{l.footerNote}</span>
           <div className="flex flex-wrap items-center gap-5">
@@ -830,7 +761,7 @@ export default function LandingPage() {
               href={TELEGRAM_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-ink)]"
+              className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
             >
               <TelegramIcon className="h-4 w-4 shrink-0" />
               <span>@rauanyan</span>
@@ -839,7 +770,7 @@ export default function LandingPage() {
               href={REPO_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent-ink)]"
+              className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
             >
               <span>github.com/9bye/kz-findoc-intelligence</span>
               <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
