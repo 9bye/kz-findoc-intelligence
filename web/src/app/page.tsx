@@ -3,15 +3,19 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  ArrowDown,
   ArrowRight,
   ArrowUpRight,
-  Check,
+  BookOpenText,
+  Calculator,
+  FileCheck2,
   FileSearch,
-  FileText,
-  MessageSquareText,
+  FileSpreadsheet,
   Moon,
+  ScanText,
   ShieldCheck,
   Sun,
+  Upload,
 } from "lucide-react";
 import {
   getHealth,
@@ -43,7 +47,8 @@ const LOCALE_OPTIONS: Array<{ id: Locale; short: string; label: string }> = [
 const REPO_URL = "https://github.com/9bye/kz-findoc-intelligence";
 const TELEGRAM_URL = "https://t.me/rauanyan";
 
-const STEP_ICONS = [FileText, ShieldCheck, MessageSquareText];
+const DOC_ICONS = [FileSpreadsheet, BookOpenText, FileCheck2];
+const STAGE_ICONS = [Upload, ShieldCheck, ScanText, Calculator, FileCheck2];
 
 const VAT_CHIPS = [
   { rate: "16%", highlight: true },
@@ -403,78 +408,106 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Section 4: Centered "What do we offer?" -> 3 Clear Steps + 5-Stage Strip */}
+        {/* Section 4: Accepted Documents (standalone, separated from pipeline) */}
+        <section id="documents" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
+          <div className="mx-auto max-w-2xl text-center">
+            <h2 className="text-[26px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-[32px]">
+              {l.supportedDocsTitle}
+            </h2>
+            <p className="mt-2.5 text-[14px] leading-relaxed text-[var(--ink-secondary)] sm:text-[15px]">
+              {l.supportedDocsSubtitle}
+            </p>
+          </div>
+
+          <div className="mt-9 grid grid-cols-1 gap-5 md:grid-cols-3">
+            {l.supportedDocs.map((doc, idx) => {
+              const Icon = DOC_ICONS[idx] ?? FileSpreadsheet;
+              return (
+                <div
+                  key={doc.title}
+                  className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-6 backdrop-blur-md transition-colors hover:border-[var(--accent-border)]"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-wash)] text-[var(--accent)]">
+                      <Icon className="h-5 w-5" strokeWidth={1.85} />
+                    </span>
+                    <span className="rounded-full border border-[var(--glass-border)] bg-[var(--bg-subtle)]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">
+                      {doc.tag}
+                    </span>
+                  </div>
+                  <h3 className="mt-4 text-[16px] font-semibold text-[var(--ink)]">
+                    {doc.title}
+                  </h3>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                    {doc.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 5: Visual Document Pipeline (5 distinct tiles with flow arrows, zero duplicate summary) */}
         <section id="how-it-works" className="relative mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <FourPointStar className="pointer-events-none absolute right-10 top-12 hidden h-4 w-4 text-[var(--accent)] sm:block" />
 
           <div className="mx-auto max-w-2xl text-center">
             <h2 className="text-[30px] font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-[38px]">
-              {l.howItWorksTitle}
+              {l.pipelineHeading}
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[var(--ink-secondary)]">
-              {l.howItWorksSubtitle}
+              {l.pipelineSubheading}
             </p>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-8 md:grid-cols-3 md:gap-10">
-            {l.howItWorksSteps.map((step, idx) => {
-              const Icon = STEP_ICONS[idx] ?? FileText;
+          <ol
+            id="pipeline"
+            className="mt-12 grid grid-cols-1 gap-3 lg:grid-cols-5 lg:gap-5"
+          >
+            {l.pipelineStages.map((stage, idx) => {
+              const Icon = STAGE_ICONS[idx] ?? FileCheck2;
+              const isLast = idx === l.pipelineStages.length - 1;
               return (
-                <div key={step.num} className="flex items-start gap-4">
-                  <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-card-bg)] text-[var(--ink)] backdrop-blur-md">
-                    <Icon className="h-5 w-5" strokeWidth={1.85} />
-                  </span>
-                  <div>
-                    <h3 className="text-[16px] font-semibold text-[var(--ink)]">{step.title}</h3>
-                    <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                      {step.desc}
+                <li key={stage.num} className="relative flex flex-col">
+                  <div className="relative flex h-full flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-5 backdrop-blur-md transition-colors hover:border-[var(--accent-border)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-wash)] px-2.5 py-1 text-[11px] font-bold text-[var(--accent-ink)]">
+                        {stage.num} · {stage.title}
+                      </span>
+                      <Icon
+                        className="h-4 w-4 shrink-0 text-[var(--ink-muted)]"
+                        strokeWidth={1.85}
+                        aria-hidden
+                      />
+                    </div>
+                    <p className="mt-3.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                      {stage.desc}
                     </p>
                   </div>
-                </div>
+
+                  {!isLast ? (
+                    <>
+                      <span
+                        className="pointer-events-none absolute -right-4 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--bg)] text-[var(--accent)] shadow-sm lg:flex"
+                        aria-hidden="true"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+                      </span>
+                      <span
+                        className="flex justify-center pt-3 text-[var(--accent)] lg:hidden"
+                        aria-hidden="true"
+                      >
+                        <ArrowDown className="h-4 w-4" strokeWidth={2.2} />
+                      </span>
+                    </>
+                  ) : null}
+                </li>
               );
             })}
-          </div>
-
-          {/* Supported docs + 5 stages unified calm strip */}
-          <div
-            id="pipeline"
-            className="mt-12 rounded-3xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-6 backdrop-blur-md sm:p-8"
-          >
-            <div className="grid grid-cols-1 gap-5 border-b border-[var(--border)] pb-6 md:grid-cols-3">
-              {l.supportedDocs.map((doc) => (
-                <div key={doc.title}>
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
-                    {doc.tag}
-                  </span>
-                  <div className="mt-1 text-[14px] font-semibold text-[var(--ink)]">
-                    {doc.title}
-                  </div>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
-                    {doc.desc}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <ol className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
-              {l.pipelineStages.map((stage) => (
-                <li key={stage.num}>
-                  <span className="font-mono text-[11px] font-semibold text-[var(--accent)] tabular-nums">
-                    {stage.num}
-                  </span>
-                  <h4 className="mt-1 text-[13px] font-semibold text-[var(--ink)]">
-                    {stage.title}
-                  </h4>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
-                    {stage.desc}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </div>
+          </ol>
         </section>
 
-        {/* Section 5: Split Showcase with 3-Layer Stacked Cards (mirrors "Design your personalized credit card.") */}
+        {/* Section 6: Split Showcase with Real Document Walkthrough */}
         <section id="compliance" className="relative mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
             <div className="lg:col-span-5">
@@ -485,7 +518,7 @@ export default function LandingPage() {
                 {l.taxCardSubtitle}
               </p>
 
-              <div className="mt-5 flex flex-wrap gap-2">
+              <div className="mt-6 flex flex-wrap gap-2">
                 {VAT_CHIPS.map((chip) => (
                   <span
                     key={chip.rate}
@@ -499,23 +532,6 @@ export default function LandingPage() {
                   </span>
                 ))}
               </div>
-
-              <ul className="mt-6 space-y-3">
-                {l.complianceChecks.map((check) => (
-                  <li key={check.title} className="flex items-start gap-2.5 text-[13px]">
-                    <Check
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]"
-                      strokeWidth={2.5}
-                      aria-hidden
-                    />
-                    <span className="text-[var(--ink-secondary)]">
-                      <strong className="font-semibold text-[var(--ink)]">{check.title}</strong>
-                      {" — "}
-                      {check.desc}
-                    </span>
-                  </li>
-                ))}
-              </ul>
 
               <div className="mt-8">
                 <Link

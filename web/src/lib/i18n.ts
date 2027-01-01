@@ -210,6 +210,7 @@ export interface UiMessages {
     howItWorksSubtitle: string;
     howItWorksSteps: Array<{ num: string; title: string; desc: string; highlight: string }>;
     supportedDocsTitle: string;
+    supportedDocsSubtitle: string;
     supportedDocs: Array<{ title: string; desc: string; tag: string }>;
     pipelineHeading: string;
     pipelineSubheading: string;
@@ -503,7 +504,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       statusOffline: "Демо-режим · Neon pgvector",
       heroTitle: "Аудит счетов и договоров Казахстана",
       heroLead:
-        "Загрузите PDF-счёт, акт или договор — через пару секунд сервис достанет все реквизиты, пересчитает суммы, НДС 2026 (16% / 12% / 5% / 10%), проверит БИН/ИИН и IBAN. Ошибки объясняются простым языком, а по договору можно задать вопрос и получить ответ с точной цитатой.",
+        "Загрузите PDF-счёт, акт или договор — за пару секунд сервис найдёт ошибки в суммах, НДС и датах и ответит на вопросы по тексту со ссылкой на страницу.",
       primaryCta: "Перейти к обработанным файлам",
       secondaryCta: "GitHub",
       ledgerTitle: "Текущие обработанные файлы",
@@ -523,70 +524,72 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Вам не нужно вручную сверять строки, налоги и реквизиты. ИИ помогает только прочитать документ, а все расчёты проверяет строгий код.",
       howItWorksSteps: [
         {
-          num: "01",
+          num: "№ 1",
           title: "Загрузите PDF-документ",
           desc: "Перетащите счёт, акт Р-1 или договор (до 4 МБ и 20 страниц). Перед проверкой система скроет БИН/ИИН, IBAN, телефоны и email, чтобы личные данные не утекали.",
           highlight: "Автозащита ПДн и дубликатов",
         },
         {
-          num: "02",
+          num: "№ 2",
           title: "ИИ читает, формулы проверяют",
           desc: "Языковая модель переносит данные в таблицу, а код независимо пересчитывает «кол-во × цена = сумма», НДС, порядок дат и контрольные суммы БИН/IBAN Казахстана.",
           highlight: "Ноль доверия ИИ в математике",
         },
         {
-          num: "03",
+          num: "№ 3",
           title: "Понятный отчёт и вопросы",
           desc: "Вы видите, где именно ошибка и что исправить. Решение аудитора сохраняется отдельно от вывода модели, а по тексту договора можно спросить любой пункт со ссылкой на страницу.",
           highlight: "Цитаты вместо догадок",
         },
       ],
-      supportedDocsTitle: "Какие документы понимает KZ FinDoc",
+      supportedDocsTitle: "Какие документы принимаем",
+      supportedDocsSubtitle:
+        "Обычные текстовые PDF до 4 МБ и 20 страниц — тип документа определится сам.",
       supportedDocs: [
         {
           tag: "Счета",
           title: "Счета и ЭСФ РК",
-          desc: "1С-счета на оплату, электронные счета-фактуры и инвойсы с таблицами позиций, НДС и реквизитами сторон.",
+          desc: "1С-счета на оплату, электронные счета-фактуры и инвойсы с таблицами и НДС.",
         },
         {
           tag: "Договоры",
-          title: "Двуязычные договоры (RU / KK)",
-          desc: "Условия оплаты, сроки, штрафы и приложения с поиском по тексту и проверкой точных цитат со страницей.",
+          title: "Договоры (RU / KK)",
+          desc: "Контракты и приложения на русском и казахском языках — для поиска нужных пунктов.",
         },
         {
           tag: "Акты",
           title: "Акты выполненных работ (Р-1)",
-          desc: "Определение типа документа, извлечение контрагентов, дат и сумм с передачей спорных мест аудитору.",
+          desc: "Закрывающие акты с реквизитами сторон, датами и итоговыми суммами.",
         },
       ],
-      pipelineHeading: "Что происходит внутри после загрузки",
+      pipelineHeading: "Как документ проходит проверку",
       pipelineSubheading:
-        "Пять простых этапов: от защиты файла до понятного заключения и вопросов по тексту.",
+        "Пять последовательных этапов: ИИ только читает текст, а все числа и правила проверяет код.",
       pipelineStages: [
         {
-          num: "01",
-          title: "Проверка файла",
-          desc: "Читаем текст PDF, проверяем, не является ли файл дубликатом, и сразу замечаем, если внутри только картинка (скан).",
+          num: "№ 1",
+          title: "Загрузка",
+          desc: "Читаем PDF, отсеиваем дубликаты и сразу предупреждаем, если внутри только скан.",
         },
         {
-          num: "02",
-          title: "Фильтр угроз и скрытие ПДн",
-          desc: "Останавливаем скрытые команды в PDF до обращения к ИИ и заменяем БИН/ИИН, IBAN, телефоны и email безопасными метками.",
+          num: "№ 2",
+          title: "Защита",
+          desc: "Блокируем скрытые команды и скрываем БИН, IBAN, телефоны и email до ИИ.",
         },
         {
-          num: "03",
-          title: "Разбор реквизитов",
-          desc: "Определяем тип документа и аккуратно переносим номера, даты, стороны, позиции и налоги в единую карточку.",
+          num: "№ 3",
+          title: "Чтение",
+          desc: "ИИ раскладывает даты, стороны, позиции и налоги в аккуратную карточку.",
         },
         {
-          num: "04",
-          title: "Математика и правила РК",
-          desc: "Считаем суммы с точностью до тиына, проверяем НДС 2026 (16% / 12% / 5% / 10%), даты и контрольные числа БИН/IBAN.",
+          num: "№ 4",
+          title: "Сверка",
+          desc: "Код пересчитывает суммы, НДС (16% / 12% / 5% / 10%), даты и БИН/IBAN.",
         },
         {
-          num: "05",
-          title: "Отчёт, решение и Q&A",
-          desc: "Показываем причину ошибки простыми словами, сохраняем решение аудитора и отвечаем на вопросы по цитатам из файла.",
+          num: "№ 5",
+          title: "Отчёт",
+          desc: "Объясняем ошибки простыми словами, сохраняем решение аудитора и отвечаем по цитатам.",
         },
       ],
       complianceHeading: "Что проверяет система",
@@ -684,8 +687,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       piiCardTitle: "Щит персональных данных (PII)",
       piiCardSubtitle:
         "До отправки текста в облачную LLM или векторную БД конфиденциальные значения заменяются безопасными маркерами.",
-      taxCardTitle: "Налоговый кодекс РК 2026+",
-      taxCardSubtitle: "Актуальные ставки НДС с 1 января 2026 года и обратная совместимость с историческими счетами.",
+      taxCardTitle: "Пример разбора реального счёта",
+      taxCardSubtitle:
+        "Нажмите на любой шаг справа — круг покажет, какую часть счёта KZ_INV_050.pdf проверила система. Поддерживаются все ставки НДС РК 2026+.",
       taxStandardBadge: "стандарт 2026",
       dropzoneHint: "Перетащите PDF сюда",
       dropzoneSubhint: "до 4 МБ · мгновенный аудит",
@@ -925,7 +929,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       statusOffline: "Демо-режим · Neon pgvector",
       heroTitle: "Қазақстан шоттары мен шарттарының аудиті",
       heroLead:
-        "PDF шот, акт немесе шарт жүктеңіз — бірнеше секундта жүйе барлық деректемелерді шығарып, сомаларды, 2026 ҚҚС (16% / 12% / 5% / 10%), БСН/ЖСН және IBAN тексереді. Қателер қарапайым тілмен түсіндіріледі, ал шарт бойынша дәйексөзбен жауап алуға болады.",
+        "PDF шот, акт немесе шарт жүктеңіз — сервис бірнеше секундта сома, ҚҚС және күндердегі қателерді тауып, мәтін бойынша дәйексөзбен жауап береді.",
       primaryCta: "Өңделген файлдарға өту",
       secondaryCta: "GitHub",
       ledgerTitle: "Өңделген ағымдағы файлдар",
@@ -945,70 +949,72 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Жолдарды, салықтар мен деректемелерді қолмен салыстырудың қажеті жоқ. ЖИ тек мәтінді оқиды, ал есептеулерді қатаң код тексереді.",
       howItWorksSteps: [
         {
-          num: "01",
+          num: "№ 1",
           title: "PDF құжатын жүктеңіз",
           desc: "Шот, Р-1 актісі немесе шартты (4 МБ және 20 бетке дейін) апарып тастаңыз. Тексеруден бұрын БСН/ЖСН, IBAN, телефон мен email жасырылады.",
           highlight: "ДҚ қорғау және қайталамаларды сүзу",
         },
         {
-          num: "02",
+          num: "№ 2",
           title: "ЖИ оқиды, формулалар тексереді",
           desc: "Тілдік модель деректерді кестеге жинайды, ал код «саны × бағасы = сома», ҚҚС, күндер реті мен ҚР БСН/IBAN бақылау сандарын қайта есептейді.",
           highlight: "Математикада ЖИ-ге соқыр сенбейді",
         },
         {
-          num: "03",
+          num: "№ 3",
           title: "Түсінікті есеп және сұрақтар",
           desc: "Қатенің қай жерде екені және нені түзету керегі анық көрінеді. Аудитор шешімі бөлек сақталады, ал шарт бойынша бетке сілтемемен сұрақ қоюға болады.",
           highlight: "Болжам емес — нақты дәйексөз",
         },
       ],
-      supportedDocsTitle: "KZ FinDoc қандай құжаттарды түсінеді",
+      supportedDocsTitle: "Қандай құжаттарды қабылдаймыз",
+      supportedDocsSubtitle:
+        "4 МБ және 20 бетке дейінгі мәтінді PDF файлдары — құжат түрі өзі анықталады.",
       supportedDocs: [
         {
           tag: "Шоттар",
           title: "ҚР шоттары мен ЭСФ",
-          desc: "1С төлем шоттары, электрондық шот-фактуралар, тауар кестелері, ҚҚС және тараптардың деректемелері.",
+          desc: "1С төлем шоттары, электрондық шот-фактуралар мен ҚҚС кестелері.",
         },
         {
           tag: "Шарттар",
-          title: "Қос тілді шарттар (RU / KK)",
-          desc: "Төлем талаптары, мерзімдер, айыппұлдар мен қосымшалар — бет нөмірі көрсетілген дәйексөзбен іздеу.",
+          title: "Шарттар (RU / KK)",
+          desc: "Қазақ және орыс тіліндегі келісімшарттар мен қосымшалар — қажет тармақты тез табу үшін.",
         },
         {
           tag: "Актілер",
           title: "Орындалған жұмыс актілері (Р-1)",
-          desc: "Құжат түрін анықтау, контрагенттер, күндер мен сомаларды шығарып, даулы жерлерді аудиторға беру.",
+          desc: "Тараптар, күндер және қорытынды сомалар жазылған жабу актілері.",
         },
       ],
-      pipelineHeading: "Жүктегеннен кейін іште не болады",
+      pipelineHeading: "Құжат тексеруден қалай өтеді",
       pipelineSubheading:
-        "Бес қарапайым кезең: файлды қорғаудан бастап түсінікті қорытынды мен Q&A-ға дейін.",
+        "Бес бірізді кезең: ЖИ тек мәтінді оқиды, ал барлық сан мен ережені код тексереді.",
       pipelineStages: [
         {
-          num: "01",
-          title: "Файлды тексеру",
-          desc: "PDF мәтінін оқимыз, қайталанбағанын тексереміз және сканерленген сурет екенін бірден анықтаймыз.",
+          num: "№ 1",
+          title: "Жүктеу",
+          desc: "PDF мәтінін оқимыз, қайталамаларды сүземіз және скан болса бірден ескертеміз.",
         },
         {
-          num: "02",
-          title: "Қауіптерден қорғау және ДҚ",
-          desc: "PDF ішіндегі жасырын бұйрықтарды ЖИ-ге жеткізбей тоқтатамыз, БСН/ЖСН, IBAN, телефон мен email-ді жасырамыз.",
+          num: "№ 2",
+          title: "Қорғау",
+          desc: "Жасырын бұйрықтарды тоқтатып, БСН, IBAN, телефон мен email-ді ЖИ-ге дейін жасырамыз.",
         },
         {
-          num: "03",
-          title: "Деректемелерді талдау",
-          desc: "Құжат түрін анықтап, нөмірлерді, күндерді, тараптарды, жолдарды және салықтарды бір карточкаға жинаймыз.",
+          num: "№ 3",
+          title: "Оқу",
+          desc: "ЖИ күндерді, тараптарды, позициялар мен салықтарды бірыңғай кестеге жинайды.",
         },
         {
-          num: "04",
-          title: "Математика және ҚР ережелері",
-          desc: "Сомаларды тиынға дейін есептейміз, 2026 ҚҚС (16% / 12% / 5% / 10%), күндер мен БСН/IBAN тексереміз.",
+          num: "№ 4",
+          title: "Тексеру",
+          desc: "Код сомаларды, ҚҚС (16% / 12% / 5% / 10%), күндер мен БСН/IBAN тексереді.",
         },
         {
-          num: "05",
-          title: "Есеп, шешім және Q&A",
-          desc: "Қате себебін қарапайым тілмен көрсетеміз, аудитор шешімін сақтаймыз және дәйексөзбен жауап береміз.",
+          num: "№ 5",
+          title: "Есеп",
+          desc: "Қатені қарапайым тілмен түсіндіреміз, аудитор шешімін сақтап, дәйексөзбен жауап береміз.",
         },
       ],
       complianceHeading: "Жүйе нені тексереді",
@@ -1106,8 +1112,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       piiCardTitle: "Дербес деректер қалқаны (PII)",
       piiCardSubtitle:
         "Мәтінді бұлттық LLM немесе векторлық ДҚ-ға жібермес бұрын құпия өрістер қауіпсіз белгілермен ауыстырылады.",
-      taxCardTitle: "ҚР Салық кодексі 2026+",
-      taxCardSubtitle: "2026 жылғы 1 қаңтардан бастап өзекті ҚҚС мөлшерлемелері және бұрынғы шоттармен үйлесімділік.",
+      taxCardTitle: "Нақты шотты талдау үлгісі",
+      taxCardSubtitle:
+        "Оң жақтағы кез келген қадамды басыңыз — шеңбер KZ_INV_050.pdf шотының қай бөлігі тексерілгенін көрсетеді. 2026+ ҚР ҚҚС мөлшерлемелері қолдау көрсетіледі.",
       taxStandardBadge: "2026 стандарты",
       dropzoneHint: "PDF файлын осында апарыңыз",
       dropzoneSubhint: "4 МБ дейін · жедел аудит",
@@ -1349,7 +1356,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       statusOffline: "Demo mode · Neon pgvector",
       heroTitle: "Kazakhstan invoice & contract audit",
       heroLead:
-        "Upload a PDF invoice, act, or contract — in seconds the service pulls out key fields and double-checks totals, 2026 KZ VAT (16% / 12% / 5% / 10%), BIN/IIN, and IBAN. Mistakes are explained in plain language, and you can ask questions with exact page citations.",
+        "Upload a PDF invoice, act, or contract — in seconds the service spots math, VAT, and date errors and answers document questions with page citations.",
       primaryCta: "Open processed files",
       secondaryCta: "GitHub",
       ledgerTitle: "Recent processed files",
@@ -1369,70 +1376,72 @@ export const MESSAGES: Record<Locale, UiMessages> = {
         "Stop cross-checking rows, taxes, and bank IDs by hand. AI only reads the document; deterministic code verifies every number.",
       howItWorksSteps: [
         {
-          num: "01",
+          num: "#1",
           title: "Upload a PDF document",
           desc: "Drop an invoice, R-1 act, or contract (up to 4 MB and 20 pages). Sensitive BIN/IIN, IBAN, phone numbers, and emails are masked before leaving the server.",
           highlight: "Automatic PII shield & dedupe",
         },
         {
-          num: "02",
+          num: "#2",
           title: "AI reads, formulas verify",
           desc: "The language model maps text into structured fields, while code independently checks qty × price = total, VAT, dates, and KZ BIN/IBAN check digits.",
           highlight: "Zero trust in AI math",
         },
         {
-          num: "03",
+          num: "#3",
           title: "Clear report & grounded Q&A",
           desc: "See exactly what failed and how to fix it. Auditor decisions stay separate from model output, and contract Q&A answers with page-level quotes.",
           highlight: "Citations, not guesses",
         },
       ],
-      supportedDocsTitle: "Documents KZ FinDoc understands",
+      supportedDocsTitle: "Documents we accept",
+      supportedDocsSubtitle:
+        "Standard text PDFs up to 4 MB and 20 pages — document type is detected automatically.",
       supportedDocs: [
         {
           tag: "Invoices",
           title: "KZ Invoices & ESF",
-          desc: "1C payment invoices, electronic tax invoices, line-item tables, VAT modes, and party details.",
+          desc: "1C payment invoices and electronic tax invoices with line items and VAT.",
         },
         {
           tag: "Contracts",
-          title: "Bilingual contracts (RU / KK)",
-          desc: "Payment terms, deadlines, penalties, and appendices with hybrid search and verified page citations.",
+          title: "Contracts (RU / KK)",
+          desc: "Russian and Kazakh agreements and appendices for fast clause lookup.",
         },
         {
           tag: "Acts",
           title: "Work completion acts (R-1)",
-          desc: "Automatic classification, counterparty/date/amount extraction, and handoff of uncertain fields to review.",
+          desc: "Closing acts with counterparties, dates, and final totals.",
         },
       ],
-      pipelineHeading: "What happens inside after upload",
+      pipelineHeading: "How a document moves through the pipeline",
       pipelineSubheading:
-        "Five straightforward steps from file safety to a clear audit verdict and contract Q&A.",
+        "Five sequential stages: AI only reads the text while deterministic code checks every rule.",
       pipelineStages: [
         {
-          num: "01",
-          title: "File check",
-          desc: "Reads PDF text, detects duplicates, and immediately flags image-only scans that need OCR.",
+          num: "#1",
+          title: "Upload",
+          desc: "Reads PDF text, catches duplicates, and flags image-only scans right away.",
         },
         {
-          num: "02",
-          title: "Threat filter & PII masking",
-          desc: "Stops hidden instructions before AI runs and swaps BIN/IIN, IBAN, phones, and emails for safe placeholders.",
+          num: "#2",
+          title: "Safety",
+          desc: "Blocks hidden prompts and masks BIN, IBAN, phones, and emails before AI.",
         },
         {
-          num: "03",
-          title: "Field extraction",
-          desc: "Detects document type and organizes numbers, dates, parties, line items, and taxes into one clean card.",
+          num: "#3",
+          title: "Extract",
+          desc: "AI organizes dates, parties, line items, and taxes into structured fields.",
         },
         {
-          num: "04",
-          title: "Math & KZ tax rules",
-          desc: "Recomputes amounts to the tiyn, checks 2026 VAT (16% / 12% / 5% / 10%), date order, and BIN/IBAN digits.",
+          num: "#4",
+          title: "Audit",
+          desc: "Code verifies math, VAT (16% / 12% / 5% / 10%), date order, and BIN/IBAN.",
         },
         {
-          num: "05",
-          title: "Report, decision & Q&A",
-          desc: "Explains errors plainly, stores auditor decisions immutably, and answers questions with document quotes.",
+          num: "#5",
+          title: "Result",
+          desc: "Explains mistakes plainly, saves auditor decisions, and answers with quotes.",
         },
       ],
       complianceHeading: "What the engine verifies",
@@ -1530,8 +1539,9 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       piiCardTitle: "PII redaction shield",
       piiCardSubtitle:
         "Sensitive Kazakhstan identifiers are replaced with reversible placeholders before any cloud LLM or RAG call.",
-      taxCardTitle: "Kazakhstan Tax Code 2026+",
-      taxCardSubtitle: "Supports the updated 2026 VAT rates alongside legacy 12% historical invoices.",
+      taxCardTitle: "Step-by-step live invoice example",
+      taxCardSubtitle:
+        "Click any step on the right to see the exact part of KZ_INV_050.pdf audited at that stage. Supports all Kazakhstan 2026+ VAT rates.",
       taxStandardBadge: "2026 standard",
       dropzoneHint: "Drop a PDF here",
       dropzoneSubhint: "4 MB max · instant audit",
