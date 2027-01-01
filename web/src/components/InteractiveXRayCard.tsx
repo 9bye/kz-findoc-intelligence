@@ -170,35 +170,31 @@ const LABELS: Record<
   {
     header: string;
     total: string;
-    supplier: string;
     piiMasked: string;
     tryLive: string;
     docNumber: string;
   }
 > = {
   ru: {
-    header: "Пример протокола проверки",
+    header: "Пример протокола",
     total: "Итого к оплате",
-    supplier: "Контрагент",
     piiMasked: "Маска ПДн",
     tryLive: "Открыть реальные файлы",
-    docNumber: "Документ",
+    docNumber: "Номер документа",
   },
   kk: {
-    header: "Тексеру хаттамасының үлгісі",
+    header: "Хаттама үлгісі",
     total: "Төлеуге барлығы",
-    supplier: "Контрагент",
     piiMasked: "ДҚ маскасы",
     tryLive: "Нақты файлдарды ашу",
-    docNumber: "Құжат",
+    docNumber: "Құжат нөмірі",
   },
   en: {
-    header: "Sample audit sheet",
+    header: "Sample audit card",
     total: "Total amount due",
-    supplier: "Counterparty",
     piiMasked: "PII mask",
     tryLive: "Open real documents",
-    docNumber: "Document",
+    docNumber: "Document no.",
   },
 };
 
@@ -209,15 +205,14 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
   const active = scenarios.find((s) => s.id === activeId) ?? scenarios[0];
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]">
-      {/* Clean Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-band)] px-4 py-2.5">
-        <span className="font-mono text-[11px] font-medium text-[var(--ink-secondary)]">
+    <div className="relative mx-auto w-full max-w-[500px] pt-2">
+      {/* Compact Pill Scenario Tabs */}
+      <div className="relative z-20 mb-5 flex items-center justify-between gap-3">
+        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--ink-muted)]">
           {labels.header}
         </span>
-
         <div
-          className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg-elevated)] p-0.5"
+          className="inline-flex rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)] p-1 backdrop-blur-md"
           role="tablist"
           aria-label={labels.header}
         >
@@ -230,10 +225,10 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                 type="button"
                 aria-selected={selected}
                 onClick={() => setActiveId(item.id)}
-                className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
                   selected
-                    ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                    ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-ink)]"
+                    : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
                 }`}
               >
                 {item.tab}
@@ -243,86 +238,95 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
         </div>
       </div>
 
-      {/* Tabular Audit Sheet Body */}
-      <dl className="divide-y divide-[var(--border)] text-[13px]">
-        <div className="flex items-baseline justify-between gap-4 px-5 py-3.5">
-          <dt className="text-[12px] text-[var(--ink-muted)]">{labels.supplier}</dt>
-          <dd className="text-right font-semibold text-[var(--ink)]">
-            {active.supplier}
-          </dd>
-        </div>
+      {/* Signature Solid Sky-Blue Circle Behind Tilted Frosted Card (Reference Style) */}
+      <div className="relative py-4 sm:py-6">
+        <div
+          className="pointer-events-none absolute -right-4 top-6 h-56 w-56 rounded-full bg-[var(--accent)] sm:-right-8 sm:top-2 sm:h-72 sm:w-72"
+          aria-hidden
+        />
 
-        <div className="flex items-baseline justify-between gap-4 px-5 py-3">
-          <dt className="text-[12px] text-[var(--ink-muted)]">{labels.docNumber}</dt>
-          <dd className="flex items-center gap-3 font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
-            <span>{active.docNumber}</span>
-            <span className="text-[11px] text-[var(--ink-muted)]">{active.latency}</span>
-          </dd>
-        </div>
+        {/* Floating Tilted Frosted Glass Card */}
+        <div className="relative z-10 overflow-hidden rounded-[22px] border border-white/25 bg-gradient-to-br from-[#0f1d24]/85 via-[#0f2430]/75 to-[#0ea5e9]/45 p-6 text-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.62)] backdrop-blur-xl transition-transform duration-300 lg:-rotate-3 lg:hover:rotate-0 sm:p-7">
+          {/* Card Top Row: Dual Overlapping Mark + Latency */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex -space-x-2" aria-hidden>
+                <span className="h-5 w-5 rounded-full bg-white" />
+                <span className="h-5 w-5 rounded-full bg-[#38bdf8]/90" />
+              </div>
+              <span className="text-[12px] font-medium text-white/80">{active.supplier}</span>
+            </div>
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#bae6fd] tabular-nums">
+              {active.latency}
+            </span>
+          </div>
 
-        <div className="flex items-baseline justify-between gap-4 px-5 py-3">
-          <dt className="text-[12px] text-[var(--ink-muted)]">{labels.total}</dt>
-          <dd className="font-mono text-[15px] font-semibold text-[var(--ink)] tabular-nums">
-            {active.total}
-          </dd>
-        </div>
+          {/* Wide-tracked Monospace Document Number (mirrors reference card number) */}
+          <div className="mt-7">
+            <div className="text-[11px] text-white/60">{labels.docNumber}</div>
+            <div className="mt-1 font-mono text-[22px] font-semibold tracking-[0.06em] text-white tabular-nums sm:text-[26px]">
+              {active.docNumber}
+            </div>
+          </div>
 
-        <div className="flex items-baseline justify-between gap-4 px-5 py-3">
-          <dt className="text-[12px] text-[var(--ink-muted)]">{active.fieldLabel}</dt>
-          <dd className="truncate font-mono text-[12px] font-medium text-[var(--ink)] tabular-nums">
-            {active.fieldValue}
-          </dd>
-        </div>
+          {/* Card Metadata Row */}
+          <div className="mt-6 grid grid-cols-2 gap-4">
+            <div>
+              <div className="text-[11px] text-white/60">{labels.total}</div>
+              <div className="mt-0.5 font-mono text-[14px] font-semibold text-white tabular-nums">
+                {active.total}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="inline-flex items-center gap-1 text-[11px] text-white/60">
+                <Lock className="h-3 w-3 text-[#7dd3fc]" strokeWidth={2} />
+                <span>{labels.piiMasked}</span>
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[13px] font-medium text-[#7dd3fc]">
+                {active.piiTag}
+              </div>
+            </div>
+          </div>
 
-        <div className="flex items-center justify-between gap-4 px-5 py-3">
-          <dt className="inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)]">
-            <Lock className="h-3.5 w-3.5 text-[var(--ok-ink)]" strokeWidth={1.75} />
-            <span>{labels.piiMasked}</span>
-          </dt>
-          <dd className="font-mono text-[12px] font-medium text-[var(--ok-ink)]">
-            {active.piiTag}
-          </dd>
-        </div>
-      </dl>
+          {/* Verdict Strip */}
+          <div
+            className={`mt-6 rounded-xl border p-3.5 ${
+              active.tone === "warn"
+                ? "border-amber-300/40 bg-amber-400/15 text-amber-100"
+                : "border-rose-300/40 bg-rose-500/20 text-rose-50"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
+                {active.id === "guard" ? (
+                  <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={2} />
+                ) : active.id === "date" ? (
+                  <CalendarClock className="h-4 w-4 shrink-0" strokeWidth={2} />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
+                )}
+                {active.verdictTitle}
+              </span>
+              <span className="font-mono text-[11px] font-bold tabular-nums">
+                {active.diffBadge}
+              </span>
+            </div>
+            <p className="mt-1 text-[12px] leading-relaxed text-white/80">{active.verdictDetail}</p>
+          </div>
 
-      {/* Left-accent Verdict Row */}
-      <div
-        className={`border-t border-l-[3px] px-5 py-4 ${
-          active.tone === "warn"
-            ? "border-t-[var(--border)] border-l-[var(--warn-ink)] bg-[var(--warn-bg)] text-[var(--warn-ink)]"
-            : "border-t-[var(--border)] border-l-[var(--danger-ink)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
-            {active.id === "guard" ? (
-              <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.85} />
-            ) : active.id === "date" ? (
-              <CalendarClock className="h-4 w-4 shrink-0" strokeWidth={1.85} />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.85} />
-            )}
-            {active.verdictTitle}
-          </span>
-          <span className="font-mono text-[11px] font-semibold tabular-nums">
-            {active.diffBadge}
-          </span>
+          <div className="mt-4 flex items-center justify-between text-[12px]">
+            <span className="font-mono text-[11px] text-white/55">
+              {active.fieldLabel}: {active.fieldValue}
+            </span>
+            <Link
+              href="/workspace"
+              className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#bae6fd] transition-colors hover:text-white"
+            >
+              <span>{labels.tryLive}</span>
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+            </Link>
+          </div>
         </div>
-        <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
-          {active.verdictDetail}
-        </p>
-      </div>
-
-      {/* Footer Link */}
-      <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--bg-band)] px-5 py-3 text-[12px]">
-        <span className="font-mono text-[11px] text-[var(--ink-muted)]">KZ FinTech Rules</span>
-        <Link
-          href="/workspace"
-          className="inline-flex items-center gap-1 font-medium text-[var(--accent-ink)] transition-colors hover:underline"
-        >
-          <span>{labels.tryLive}</span>
-          <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-        </Link>
       </div>
     </div>
   );

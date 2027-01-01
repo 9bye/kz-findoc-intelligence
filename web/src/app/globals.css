@@ -8,32 +8,39 @@
 :root {
   color-scheme: light;
 
-  /* Swiss / Nordic Sky-Blue Editorial Surfaces (Light) */
-  --bg: #ffffff;
-  --bg-band: #f4fafe;
+  /* Crisp Ice-White Canvas (Light Mode) */
+  --bg: #f7fcff;
+  --bg-band: #edf8fe;
   --bg-elevated: #ffffff;
-  --bg-subtle: #eaf5fc;
-  --bg-hover: #dcf0fb;
+  --bg-subtle: #e4f4fd;
+  --bg-hover: #d6eefb;
 
-  /* Crisp Hairlines */
-  --border: #d8e9f3;
-  --border-strong: #b3d4e7;
+  /* Borders */
+  --border: #d0e7f5;
+  --border-strong: #9fd0eb;
+
+  /* Glass Surfaces (Light) */
+  --glass-bg: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(14, 165, 233, 0.2);
+  --glass-card-bg: rgba(255, 255, 255, 0.72);
 
   /* Text Hierarchy */
-  --ink: #0f1f2b;
-  --ink-secondary: #435b6d;
-  --ink-muted: #688093;
+  --ink: #071924;
+  --ink-secondary: #37576b;
+  --ink-muted: #5d7d91;
 
-  /* Calm Sky-Blue Accent (flat, no neon) */
-  --accent: #0284c7;
-  --accent-strong: #0369a1;
-  --accent-hover: #0369a1;
-  --accent-wash: #e0f2fe;
-  --accent-border: #7dd3fc;
+  /* Kazakhstan Sky-Blue Accent */
+  --accent: #0ea5e9;
+  --accent-bright: #38bdf8;
+  --accent-deep: #0284c7;
+  --accent-strong: #0284c7;
+  --accent-hover: #0284c7;
+  --accent-wash: rgba(14, 165, 233, 0.12);
+  --accent-border: rgba(14, 165, 233, 0.35);
   --accent-ink: #0369a1;
 
-  --btn-primary-bg: #0284c7;
-  --btn-primary-hover: #0369a1;
+  --btn-primary-bg: #0ea5e9;
+  --btn-primary-hover: #0284c7;
   --btn-primary-ink: #ffffff;
 
   --gold: #d97706;
@@ -41,7 +48,9 @@
   --gold-border: rgba(217, 119, 6, 0.34);
   --gold-ink: #b45309;
 
-  --surface-shadow: 0 1px 2px rgba(15, 31, 43, 0.04);
+  --surface-shadow: 0 10px 30px -18px rgba(2, 132, 199, 0.22);
+  --ambient-edge-1: rgba(14, 165, 233, 0.14);
+  --ambient-edge-2: rgba(56, 189, 248, 0.12);
 
   /* Semantic Status Colors */
   --ok-ink: #047857;
@@ -68,40 +77,49 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Calm Slate-Cyan Surfaces (Dark) */
-  --bg: #0c1419;
-  --bg-band: #101b22;
-  --bg-elevated: #121f27;
-  --bg-subtle: #182832;
-  --bg-hover: #1f3340;
+  /* Matte Dark Obsidian-Charcoal Canvas (Dark Default, no navy blue) */
+  --bg: #0b1215;
+  --bg-band: #0f181c;
+  --bg-elevated: #141e22;
+  --bg-subtle: #1a262c;
+  --bg-hover: #213138;
 
-  /* Crisp Borders */
-  --border: #213643;
-  --border-strong: #304d5e;
+  /* Subtle Illuminated Borders */
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  /* Frosted Glass Surfaces (Dark) */
+  --glass-bg: rgba(255, 255, 255, 0.04);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-card-bg: rgba(255, 255, 255, 0.08);
 
   /* Text Hierarchy */
-  --ink: #f1f8fc;
-  --ink-secondary: #a4becf;
-  --ink-muted: #7693a6;
+  --ink: #f4fafd;
+  --ink-secondary: #a8bcc6;
+  --ink-muted: #768f9c;
 
-  /* Sky-Blue Accent (flat, high contrast) */
-  --accent: #38bdf8;
-  --accent-strong: #7dd3fc;
-  --accent-hover: #7dd3fc;
-  --accent-wash: rgba(56, 189, 248, 0.14);
-  --accent-border: rgba(56, 189, 248, 0.34);
+  /* Luminous Kazakhstan Sky-Blue Accent */
+  --accent: #2bb6f5;
+  --accent-bright: #38bdf8;
+  --accent-deep: #0284c7;
+  --accent-strong: #38bdf8;
+  --accent-hover: #38bdf8;
+  --accent-wash: rgba(43, 182, 245, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.36);
   --accent-ink: #7dd3fc;
 
-  --btn-primary-bg: #38bdf8;
-  --btn-primary-hover: #7dd3fc;
-  --btn-primary-ink: #08202c;
+  --btn-primary-bg: #22b8f0;
+  --btn-primary-hover: #38bdf8;
+  --btn-primary-ink: #041824;
 
   --gold: #f59e0b;
   --gold-bg: rgba(245, 158, 11, 0.14);
   --gold-border: rgba(245, 158, 11, 0.34);
   --gold-ink: #fbbf24;
 
-  --surface-shadow: none;
+  --surface-shadow: 0 24px 50px -26px rgba(0, 0, 0, 0.72);
+  --ambient-edge-1: rgba(34, 184, 240, 0.16);
+  --ambient-edge-2: rgba(14, 165, 233, 0.11);
 
   /* Dark Semantic Status Colors */
   --ok-ink: #34d399;
@@ -113,11 +131,11 @@
   --warn-border: rgba(245, 158, 11, 0.34);
 
   --danger-ink: #fb7185;
-  --danger-bg: rgba(244, 63, 94, 0.12);
-  --danger-border: rgba(244, 63, 94, 0.34);
+  --danger-bg: rgba(244, 63, 94, 0.14);
+  --danger-border: rgba(244, 63, 94, 0.36);
 
   --info-ink: #7dd3fc;
-  --info-bg: rgba(56, 189, 248, 0.12);
+  --info-bg: rgba(56, 189, 248, 0.14);
   --info-border: rgba(56, 189, 248, 0.34);
 
   --neutral-ink: #cbd5e1;
@@ -163,30 +181,37 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
-/* Flat editorial card surface */
+/* Soft atmospheric obsidian-sky side lighting (no grid lines) */
+.ambient-sky-canvas {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 46% 36% at 88% 14%, var(--ambient-edge-1), transparent 72%),
+    radial-gradient(ellipse 40% 34% at 10% 42%, var(--ambient-edge-2), transparent 72%),
+    radial-gradient(ellipse 44% 34% at 86% 74%, var(--ambient-edge-1), transparent 72%);
+}
+
+/* Clean matte / frosted panel surface */
 .surface-card {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--surface-shadow);
 }
 
-/* Flat solid primary button (no glow, no gradient, no bounce) */
+/* Flat solid sky-blue primary action button */
 .btn-primary-glow {
   background-color: var(--btn-primary-bg);
   color: var(--btn-primary-ink);
-  transition: background-color 150ms ease;
+  transition: background-color 150ms ease, transform 150ms ease;
 }
 
 .btn-primary-glow:hover:not(:disabled) {
   background-color: var(--btn-primary-hover);
 }
 
-/* Solid high-contrast ink (no gradient-clipped text) */
 .text-accent-gradient {
   color: var(--ink);
 }
 
-/* Flat solid logo square (no glow, no gradient) */
 .logo-mark-glow {
   background-color: var(--btn-primary-bg);
   color: var(--btn-primary-ink);
