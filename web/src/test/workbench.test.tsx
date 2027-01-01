@@ -686,4 +686,36 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
       screen.getAllByRole("link", { name: /Contact on Telegram/i }).length,
     ).toBeGreaterThanOrEqual(2);
   });
+
+  it("renders interactive single-document walkthrough for KZ_INV_050.pdf with contrasting hand-drawn step highlights", () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "KZ_INV_050.pdf", is_valid: false });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "KZ_INV_051.pdf", is_valid: true });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    const { container } = render(<LandingPage />);
+
+    expect(screen.getByText("KZ_INV_050.pdf")).toBeInTheDocument();
+    expect(screen.getByText("ЭСФ-2026-0050")).toBeInTheDocument();
+    expect(container.querySelector('[data-active-circle="dates"]')).toBeInTheDocument();
+    expect(screen.getByText(/DATE_ORDER_INVALID/)).toBeInTheDocument();
+    expect(screen.getAllByText("2026-11-08").length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("tab", { name: "1. Маскировка" }));
+    expect(container.querySelector('[data-active-circle="pii"]')).toBeInTheDocument();
+    expect(screen.getAllByText("[KZ_BIN_IIN_1]").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("[KZ_IBAN_1]")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "2. Суммы и НДС" }));
+    expect(container.querySelector('[data-active-circle="math"]')).toBeInTheDocument();
+    expect(screen.getAllByText(/4 681 000\.00/).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("tab", { name: "4. Вердикт" }));
+    expect(container.querySelector('[data-active-circle="verdict"]')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Қазақша" }));
+    expect(screen.getByRole("tab", { name: "1. Бүркемелеу" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByRole("tab", { name: "1. PII Mask" })).toBeInTheDocument();
+  });
 });
