@@ -24,7 +24,7 @@ import {
 import { StatusBadge } from "@/components/Badge";
 import { FaqAccordion } from "@/components/FaqAccordion";
 import { InteractiveXRayCard } from "@/components/InteractiveXRayCard";
-import { StackedAuditCards } from "@/components/StackedAuditCards";
+import { DocumentWalkthroughCard } from "@/components/DocumentWalkthroughCard";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import {
   DEFAULT_LOCALE,
@@ -529,7 +529,7 @@ export default function LandingPage() {
             </div>
 
             <div className="lg:col-span-7">
-              <StackedAuditCards locale={locale} />
+              <DocumentWalkthroughCard locale={locale} />
             </div>
           </div>
         </section>
