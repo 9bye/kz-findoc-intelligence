@@ -622,7 +622,7 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     expect(screen.getByText("BIN mod-11")).toBeInTheDocument();
   });
 
-  it("renders plain-language how-it-works section and interactive trilingual FAQ accordion", async () => {
+  it("renders separate accepted documents and numbered pipeline tiles alongside trilingual FAQ", async () => {
     const doc1 = makeSummary({ document_id: "doc-1", filename: "KZ_INV_050.pdf", is_valid: false });
     const doc2 = makeSummary({ document_id: "doc-2", filename: "KZ_INV_051.pdf", is_valid: true });
     mockWorkbenchApi(fetchMock, doc1, doc2);
@@ -630,8 +630,14 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     render(<LandingPage />);
 
     expect(
-      screen.getByRole("heading", { name: "Как работает сервис в 3 понятных шага" }),
+      screen.getByRole("heading", { name: "Какие документы принимаем" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Как документ проходит проверку" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("№ 1 · Загрузка")).toBeInTheDocument();
+    expect(screen.getByText("№ 5 · Отчёт")).toBeInTheDocument();
+    expect(screen.queryByText("01")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "FAQ — всё, что важно знать" })).toBeInTheDocument();
 
     const firstFaqBtn = screen.getByRole("button", {
