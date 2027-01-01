@@ -441,7 +441,7 @@ export function WorkbenchClient() {
             {health ? (
               <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]">
                 <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--ok-ink)] animate-pulse-soft"
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--ok-ink)]"
                   aria-hidden
                 />
                 {health.model}
