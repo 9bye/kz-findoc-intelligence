@@ -36,7 +36,7 @@ export function FaqAccordion({
               onClick={() => setOpenIndex((prev) => (prev === idx ? null : idx))}
               className="flex w-full items-center justify-between gap-6 py-5 text-left transition-colors hover:text-[var(--accent-ink)]"
             >
-              <span className="text-[15px] font-semibold leading-snug text-[var(--ink)] sm:text-[16px]">
+              <span className="text-[16px] font-semibold leading-snug text-[var(--ink)] sm:text-[17px]">
                 {item.q}
               </span>
               <ChevronDown
@@ -55,7 +55,7 @@ export function FaqAccordion({
                 aria-labelledby={buttonId}
                 className="pb-5 pr-8"
               >
-                <p className="max-w-[66ch] text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                <p className="max-w-[66ch] text-[15px] leading-relaxed text-[var(--ink-secondary)]">
                   {item.a}
                 </p>
               </div>

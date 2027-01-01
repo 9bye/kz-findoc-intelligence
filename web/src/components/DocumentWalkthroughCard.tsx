@@ -293,7 +293,7 @@ function HandDrawnCircle({ color, activeKey }: { color: string; activeKey: strin
 function StepCalloutBadge({ step }: { step: StepConfig }) {
   return (
     <span
-      className="pointer-events-none absolute -right-1 -top-3.5 z-30 inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold shadow-sm sm:-right-2"
+      className="pointer-events-none absolute -right-1 -top-3.5 z-30 inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[12px] font-bold shadow-sm sm:-right-2"
       style={{
         backgroundColor: step.badgeBg,
         color: step.badgeInk,
@@ -312,7 +312,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
   const current = steps.find((st) => st.id === activeStep) ?? steps[2];
 
   return (
-    <div className="relative mx-auto w-full max-w-[560px]">
+    <div className="relative mx-auto w-full max-w-[600px]">
       {/* Subtle decorative 4-point outline star */}
       <svg
         viewBox="0 0 64 64"
@@ -344,7 +344,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                 type="button"
                 aria-selected={selected}
                 onClick={() => setActiveStep(st.id)}
-                className={`rounded-xl border px-2.5 py-2 text-[11.5px] font-semibold leading-tight transition-all ${
+                className={`rounded-xl border px-2.5 py-2 text-[12px] font-semibold leading-tight transition-all ${
                   selected
                     ? "bg-[var(--bg-elevated)] text-[var(--ink)] shadow-sm"
                     : "border-transparent bg-[var(--bg-subtle)]/55 text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
@@ -374,29 +374,29 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
               </span>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[14px] font-bold tracking-[-0.01em] text-[#071924]">
+                  <span className="font-mono text-[15px] font-bold tracking-[-0.01em] text-[#071924]">
                     {s.heading}
                   </span>
-                  <span className="rounded bg-[#e6f3fb] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0369a1]">
+                  <span className="rounded bg-[#e6f3fb] px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[#0369a1]">
                     KZ_INV_050.pdf
                   </span>
                 </div>
-                <div className="text-[10.5px] text-[#557487]">{s.eyebrow}</div>
+                <div className="text-[12px] text-[#557487]">{s.eyebrow}</div>
               </div>
             </div>
-            <span className="text-[10.5px] text-[#6d8a9c]">{s.clickHint}</span>
+            <span className="text-[12px] text-[#6d8a9c]">{s.clickHint}</span>
           </div>
 
           {/* Dates Strip — Zone: "dates" */}
-          <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+          <div className="mt-3 grid grid-cols-3 gap-2 text-[12.5px]">
             <div className="rounded-lg bg-white px-2.5 py-2 border border-[#e3eff7]">
-              <div className="text-[10px] text-[#638092]">{s.issueDate}</div>
+              <div className="text-[12px] text-[#638092]">{s.issueDate}</div>
               <div className="mt-0.5 font-mono font-semibold text-[#071924] tabular-nums">
                 2026-11-16
               </div>
             </div>
             <div className="rounded-lg bg-white px-2.5 py-2 border border-[#e3eff7]">
-              <div className="text-[10px] text-[#638092]">{s.deliveryDate}</div>
+              <div className="text-[12px] text-[#638092]">{s.deliveryDate}</div>
               <div className="mt-0.5 font-mono font-semibold text-[#071924] tabular-nums">
                 2026-11-14
               </div>
@@ -417,7 +417,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                   <StepCalloutBadge step={current} />
                 </>
               ) : null}
-              <div className="text-[10px] text-[#638092]">{s.dueDate}</div>
+              <div className="text-[12px] text-[#638092]">{s.dueDate}</div>
               <div className="mt-0.5 font-mono font-bold text-[#be123c] tabular-nums">
                 2026-11-08
               </div>
@@ -441,13 +441,13 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                 <StepCalloutBadge step={current} />
               </>
             ) : null}
-            <div className="grid grid-cols-1 gap-2.5 text-[11px] sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 text-[12.5px] sm:grid-cols-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-[#668496]">
+                <div className="text-[12px] font-medium uppercase tracking-wider text-[#668496]">
                   {s.supplier}
                 </div>
                 <div className="truncate font-semibold text-[#071924]">ТОО Астана Дата Лаб</div>
-                <div className="mt-1 space-y-0.5 font-mono text-[10px] tabular-nums">
+                <div className="mt-1 space-y-0.5 font-mono text-[12px] tabular-nums">
                   <div className="flex items-center gap-1">
                     <span className="text-[#668496]">{s.binLabel}:</span>
                     {activeStep === "pii" ? (
@@ -473,11 +473,11 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-[#668496]">
+                <div className="text-[12px] font-medium uppercase tracking-wider text-[#668496]">
                   {s.buyer}
                 </div>
                 <div className="truncate font-semibold text-[#071924]">ТОО Степь Логистик Групп</div>
-                <div className="mt-1 space-y-0.5 font-mono text-[10px] tabular-nums">
+                <div className="mt-1 space-y-0.5 font-mono text-[12px] tabular-nums">
                   <div className="flex items-center gap-1">
                     <span className="text-[#668496]">{s.binLabel}:</span>
                     {activeStep === "pii" ? (
@@ -507,7 +507,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
 
           {/* Line Items Table (3 real items from KZ_INV_050.json) */}
           <div className="mt-3.5 overflow-hidden rounded-xl border border-[#e1edf5] bg-white">
-            <div className="grid grid-cols-12 gap-1 bg-[#f0f7fc] px-3 py-1.5 text-[10px] font-semibold text-[#557487]">
+            <div className="grid grid-cols-12 gap-1 bg-[#f0f7fc] px-3 py-1.5 text-[12px] font-semibold text-[#557487]">
               <span className="col-span-6">{s.itemHeader}</span>
               <span className="col-span-3 text-right">{s.qtyHeader}</span>
               <span className="col-span-3 text-right">{s.sumHeader}</span>
@@ -516,10 +516,10 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
               {s.items.map((item) => (
                 <div
                   key={item.name}
-                  className="grid grid-cols-12 items-center gap-1 px-3 py-1.5 text-[10.5px]"
+                  className="grid grid-cols-12 items-center gap-1 px-3 py-1.5 text-[12px]"
                 >
                   <span className="col-span-6 truncate text-[#1f3b4d]">{item.name}</span>
-                  <span className="col-span-3 text-right font-mono text-[10px] text-[#5e7c8f] tabular-nums">
+                  <span className="col-span-3 text-right font-mono text-[12px] text-[#5e7c8f] tabular-nums">
                     {item.qty}
                   </span>
                   <span className="col-span-3 text-right font-mono font-semibold text-[#071924] tabular-nums">
@@ -547,21 +547,21 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                 <StepCalloutBadge step={current} />
               </>
             ) : null}
-            <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <div className="grid grid-cols-3 gap-2 text-[12.5px]">
               <div>
-                <div className="text-[10px] text-[#5e7c8f]">{s.subtotal}</div>
+                <div className="text-[12px] text-[#5e7c8f]">{s.subtotal}</div>
                 <div className="font-mono font-semibold text-[#071924] tabular-nums">
                   4 681 000.00 ₸
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#5e7c8f]">{s.vat12}</div>
+                <div className="text-[12px] text-[#5e7c8f]">{s.vat12}</div>
                 <div className="font-mono font-semibold text-[#071924] tabular-nums">
                   561 720.00 ₸
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] text-[#5e7c8f]">{s.total}</div>
+                <div className="text-[12px] text-[#5e7c8f]">{s.total}</div>
                 <div className="font-mono font-bold text-[#047857] tabular-nums">
                   5 242 720.00 ₸
                 </div>
@@ -589,10 +589,10 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
             <div className="flex min-w-0 items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-[#d97706]" strokeWidth={2.2} />
               <div className="min-w-0">
-                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-[#92400e]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#92400e]">
                   {s.verdictLabel}
                 </div>
-                <div className="truncate text-[11.5px] font-bold text-[#78350f]">
+                <div className="truncate text-[13px] font-bold text-[#78350f]">
                   {s.verdictStatus}
                 </div>
               </div>
@@ -618,11 +618,11 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
               style={{ backgroundColor: current.markerColor }}
               aria-hidden
             />
-            <span className="text-[13px] font-semibold text-[var(--ink)]">
+            <span className="text-[14.5px] font-semibold text-[var(--ink)]">
               {current.noteTitle}
             </span>
           </div>
-          <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
+          <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--ink-secondary)]">
             {current.noteDetail}
           </p>
         </div>
