@@ -630,6 +630,9 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     render(<LandingPage />);
 
     expect(
+      screen.getByRole("heading", { name: "Как устроена проверка документов" }),
+    ).toBeInTheDocument();
+    expect(
       screen.getByRole("heading", { name: "Какие документы принимаем" }),
     ).toBeInTheDocument();
     expect(

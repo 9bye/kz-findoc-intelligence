@@ -408,103 +408,111 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Section 4: Accepted Documents (standalone, separated from pipeline) */}
-        <section id="documents" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-[26px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-[32px]">
-              {l.supportedDocsTitle}
-            </h2>
-            <p className="mt-2.5 text-[14px] leading-relaxed text-[var(--ink-secondary)] sm:text-[15px]">
-              {l.supportedDocsSubtitle}
-            </p>
-          </div>
+        {/* Section 4: Unified Big Block (Accepted Documents + Sky-Blue Pipeline Tiles) */}
+        <section id="how-it-works" className="relative mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
+          <FourPointStar className="pointer-events-none absolute right-10 top-10 hidden h-4 w-4 text-[var(--accent)] sm:block" />
 
-          <div className="mt-9 grid grid-cols-1 gap-5 md:grid-cols-3">
-            {l.supportedDocs.map((doc, idx) => {
-              const Icon = DOC_ICONS[idx] ?? FileSpreadsheet;
-              return (
-                <div
-                  key={doc.title}
-                  className="rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-6 backdrop-blur-md transition-colors hover:border-[var(--accent-border)]"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-wash)] text-[var(--accent)]">
-                      <Icon className="h-5 w-5" strokeWidth={1.85} />
-                    </span>
-                    <span className="rounded-full border border-[var(--glass-border)] bg-[var(--bg-subtle)]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">
-                      {doc.tag}
-                    </span>
-                  </div>
-                  <h3 className="mt-4 text-[16px] font-semibold text-[var(--ink)]">
-                    {doc.title}
-                  </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                    {doc.desc}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+          <div className="rounded-[32px] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-6 backdrop-blur-xl sm:p-10">
+            <div className="mx-auto max-w-2xl text-center">
+              <h2 className="text-[28px] font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-[36px]">
+                {l.overviewBlockTitle}
+              </h2>
+            </div>
 
-        {/* Section 5: Visual Document Pipeline (5 distinct tiles with flow arrows, zero duplicate summary) */}
-        <section id="how-it-works" className="relative mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <FourPointStar className="pointer-events-none absolute right-10 top-12 hidden h-4 w-4 text-[var(--accent)] sm:block" />
+            {/* Subsection 1: Accepted Documents */}
+            <div id="documents" className="mt-9">
+              <div className="text-center">
+                <h3 className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--ink)] sm:text-[20px]">
+                  {l.supportedDocsTitle}
+                </h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                  {l.supportedDocsSubtitle}
+                </p>
+              </div>
 
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-[30px] font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-[38px]">
-              {l.pipelineHeading}
-            </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-[var(--ink-secondary)]">
-              {l.pipelineSubheading}
-            </p>
-          </div>
-
-          <ol
-            id="pipeline"
-            className="mt-12 grid grid-cols-1 gap-3 lg:grid-cols-5 lg:gap-5"
-          >
-            {l.pipelineStages.map((stage, idx) => {
-              const Icon = STAGE_ICONS[idx] ?? FileCheck2;
-              const isLast = idx === l.pipelineStages.length - 1;
-              return (
-                <li key={stage.num} className="relative flex flex-col">
-                  <div className="relative flex h-full flex-col rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-5 backdrop-blur-md transition-colors hover:border-[var(--accent-border)]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-wash)] px-2.5 py-1 text-[11px] font-bold text-[var(--accent-ink)]">
-                        {stage.num} · {stage.title}
-                      </span>
-                      <Icon
-                        className="h-4 w-4 shrink-0 text-[var(--ink-muted)]"
-                        strokeWidth={1.85}
-                        aria-hidden
-                      />
+              <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+                {l.supportedDocs.map((doc, idx) => {
+                  const Icon = DOC_ICONS[idx] ?? FileSpreadsheet;
+                  return (
+                    <div
+                      key={doc.title}
+                      className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/65 p-5 transition-colors hover:border-[var(--accent-border)]"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-wash)] text-[var(--accent)]">
+                          <Icon className="h-5 w-5" strokeWidth={1.85} />
+                        </span>
+                        <span className="rounded-full bg-[var(--btn-primary-bg)] px-3 py-1 font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--btn-primary-ink)] shadow-sm">
+                          {doc.tag}
+                        </span>
+                      </div>
+                      <h4 className="mt-4 text-[15px] font-semibold text-[var(--ink)]">
+                        {doc.title}
+                      </h4>
+                      <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                        {doc.desc}
+                      </p>
                     </div>
-                    <p className="mt-3.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-                      {stage.desc}
-                    </p>
-                  </div>
+                  );
+                })}
+              </div>
+            </div>
 
-                  {!isLast ? (
-                    <>
-                      <span
-                        className="pointer-events-none absolute -right-4 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--bg)] text-[var(--accent)] shadow-sm lg:flex"
-                        aria-hidden="true"
-                      >
-                        <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} />
-                      </span>
-                      <span
-                        className="flex justify-center pt-3 text-[var(--accent)] lg:hidden"
-                        aria-hidden="true"
-                      >
-                        <ArrowDown className="h-4 w-4" strokeWidth={2.2} />
-                      </span>
-                    </>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
+            {/* Internal Divider */}
+            <div id="pipeline" className="mt-9 border-t border-[var(--border)] pt-9">
+              <div className="text-center">
+                <h3 className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--ink)] sm:text-[20px]">
+                  {l.pipelineHeading}
+                </h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+                  {l.pipelineSubheading}
+                </p>
+              </div>
+
+              <ol className="mt-6 grid grid-cols-1 gap-3 lg:grid-cols-5 lg:gap-4">
+                {l.pipelineStages.map((stage, idx) => {
+                  const Icon = STAGE_ICONS[idx] ?? FileCheck2;
+                  const isLast = idx === l.pipelineStages.length - 1;
+                  return (
+                    <li key={stage.num} className="relative flex flex-col">
+                      <div className="relative flex h-full flex-col rounded-2xl bg-gradient-to-br from-[#38bdf8] via-[#22b8f0] to-[#0ea5e9] p-4 text-[#041824] shadow-[0_14px_30px_-14px_rgba(14,165,233,0.55)] transition-transform duration-200 hover:-translate-y-0.5 sm:p-5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center rounded-full border border-[#041824]/15 bg-[#041824]/12 px-2.5 py-1 text-[11px] font-bold text-[#041824]">
+                            {stage.num} · {stage.title}
+                          </span>
+                          <Icon
+                            className="h-4 w-4 shrink-0 text-[#041824]/75"
+                            strokeWidth={2}
+                            aria-hidden
+                          />
+                        </div>
+                        <p className="mt-3 text-[12.5px] font-medium leading-relaxed text-[#041824]/88">
+                          {stage.desc}
+                        </p>
+                      </div>
+
+                      {!isLast ? (
+                        <>
+                          <span
+                            className="pointer-events-none absolute -right-3.5 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--accent)] bg-[var(--bg)] text-[var(--accent)] shadow-md lg:flex"
+                            aria-hidden="true"
+                          >
+                            <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.3} />
+                          </span>
+                          <span
+                            className="flex justify-center pt-3 text-[var(--accent)] lg:hidden"
+                            aria-hidden="true"
+                          >
+                            <ArrowDown className="h-4 w-4" strokeWidth={2.2} />
+                          </span>
+                        </>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          </div>
         </section>
 
         {/* Section 6: Split Showcase with Real Document Walkthrough */}

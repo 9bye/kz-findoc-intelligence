@@ -209,6 +209,7 @@ export interface UiMessages {
     howItWorksTitle: string;
     howItWorksSubtitle: string;
     howItWorksSteps: Array<{ num: string; title: string; desc: string; highlight: string }>;
+    overviewBlockTitle: string;
     supportedDocsTitle: string;
     supportedDocsSubtitle: string;
     supportedDocs: Array<{ title: string; desc: string; tag: string }>;
@@ -542,6 +543,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
           highlight: "Цитаты вместо догадок",
         },
       ],
+      overviewBlockTitle: "Как устроена проверка документов",
       supportedDocsTitle: "Какие документы принимаем",
       supportedDocsSubtitle:
         "Обычные текстовые PDF до 4 МБ и 20 страниц — тип документа определится сам.",
@@ -967,6 +969,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
           highlight: "Болжам емес — нақты дәйексөз",
         },
       ],
+      overviewBlockTitle: "Құжаттарды тексеру қалай жұмыс істейді",
       supportedDocsTitle: "Қандай құжаттарды қабылдаймыз",
       supportedDocsSubtitle:
         "4 МБ және 20 бетке дейінгі мәтінді PDF файлдары — құжат түрі өзі анықталады.",
@@ -1394,6 +1397,7 @@ export const MESSAGES: Record<Locale, UiMessages> = {
           highlight: "Citations, not guesses",
         },
       ],
+      overviewBlockTitle: "How document verification works",
       supportedDocsTitle: "Documents we accept",
       supportedDocsSubtitle:
         "Standard text PDFs up to 4 MB and 20 pages — document type is detected automatically.",
