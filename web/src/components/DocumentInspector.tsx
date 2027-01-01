@@ -307,7 +307,7 @@ export function DocumentInspector({
             <h2 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink)] sm:text-[20px]">
               {doc.filename}
             </h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
               <span>ID {doc.document_id.slice(0, 8)}</span>
               <span>{t.pagesCount(doc.page_count)}</span>
               <span>SHA-256 {doc.content_sha256.slice(0, 12)}</span>
@@ -335,7 +335,7 @@ export function DocumentInspector({
                   type="button"
                   onClick={() => void handleConfirmDelete()}
                   disabled={deleteBusy}
-                  className="inline-flex h-7 items-center rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 text-[11px] font-medium text-[var(--danger-ink)] transition-colors duration-150 hover:opacity-90 disabled:opacity-55"
+                  className="inline-flex h-7 items-center rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 text-[12.5px] font-medium text-[var(--danger-ink)] transition-colors duration-150 hover:opacity-90 disabled:opacity-55"
                 >
                   {deleteBusy ? t.deleting : t.confirmDelete}
                 </button>
@@ -346,7 +346,7 @@ export function DocumentInspector({
                     setDeleteError(null);
                   }}
                   disabled={deleteBusy}
-                  className="inline-flex h-7 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[11px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
+                  className="inline-flex h-7 items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[12.5px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
                 >
                   {t.cancel}
                 </button>
@@ -365,7 +365,7 @@ export function DocumentInspector({
           </div>
         </div>
         {deleteError ? (
-          <p className="mt-2 text-[12px] font-medium text-[var(--danger-ink)]" role="alert">
+          <p className="mt-2 text-[13.5px] font-medium text-[var(--danger-ink)]" role="alert">
             {deleteError}
           </p>
         ) : null}
@@ -395,7 +395,7 @@ export function DocumentInspector({
               type="button"
               aria-selected={active}
               onClick={() => onTabChange(id)}
-              className={`relative -mb-px inline-flex items-center gap-2 border-b-2 py-3 text-[13px] font-medium transition-colors duration-150 ${
+              className={`relative -mb-px inline-flex items-center gap-2 border-b-2 py-3 text-[14.5px] font-medium transition-colors duration-150 ${
                 active
                   ? "border-[var(--accent)] text-[var(--ink)]"
                   : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
@@ -403,7 +403,7 @@ export function DocumentInspector({
             >
               <span>{label}</span>
               {id === "review" && doc.extraction_runs.length > 0 ? (
-                <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <span className="font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
                   {doc.extraction_runs.length}
                 </span>
               ) : null}
@@ -420,7 +420,7 @@ export function DocumentInspector({
             {/* Inline Actionable Recovery / Scan Notice Strip */}
             {processingInfo && (
               <section
-                className={`flex flex-wrap items-start justify-between gap-3 rounded-md border px-4 py-3 text-[13px] ${
+                className={`flex flex-wrap items-start justify-between gap-3 rounded-md border px-4 py-3 text-[14.5px] ${
                   doc.status === "failed"
                     ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
                     : "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-ink)]"
@@ -429,13 +429,13 @@ export function DocumentInspector({
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="font-semibold">{processingInfo.title}</p>
-                  <p className="text-[12px] leading-relaxed">{processingInfo.summary}</p>
-                  <p className="text-[12px] leading-relaxed opacity-90">
+                  <p className="text-[13.5px] leading-relaxed">{processingInfo.summary}</p>
+                  <p className="text-[13.5px] leading-relaxed opacity-90">
                     <span className="font-medium">{t.recommendedAction}</span>{" "}
                     {processingInfo.action}
                   </p>
                   {processingInfo.technicalDetail ? (
-                    <details className="pt-1 text-[11px] opacity-80">
+                    <details className="pt-1 text-[12.5px] opacity-80">
                       <summary className="cursor-pointer font-medium hover:opacity-100">
                         {t.technicalDetails}
                       </summary>
@@ -450,7 +450,7 @@ export function DocumentInspector({
                     type="button"
                     onClick={onRequestUpload}
                     disabled={retryBusy}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:opacity-55"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-1.5 text-[13.5px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] disabled:opacity-55"
                   >
                     {t.uploadToRetry}
                   </button>
@@ -461,7 +461,7 @@ export function DocumentInspector({
             {/* Guardrail Quarantine */}
             {guardrailInfo && (
               <section
-                className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3.5 text-[13px] text-[var(--warn-ink)]"
+                className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3.5 text-[14.5px] text-[var(--warn-ink)]"
                 role="alert"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
@@ -469,13 +469,13 @@ export function DocumentInspector({
                     <ShieldAlert className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                     <span>{guardrailInfo.headline}</span>
                   </span>
-                  <span className="rounded border border-[var(--warn-border)] px-2 py-0.5 font-mono text-[11px]">
+                  <span className="rounded border border-[var(--warn-border)] px-2 py-0.5 font-mono text-[12.5px]">
                     {guardrailInfo.riskLabel}
                   </span>
                 </div>
-                <p className="mt-1.5 text-[12px] leading-relaxed">{guardrailInfo.summary}</p>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed">{guardrailInfo.summary}</p>
                 {guardrailInfo.items.length > 0 ? (
-                  <ul className="mt-3 space-y-2 border-t border-[var(--warn-border)] pt-2.5 text-[12px]">
+                  <ul className="mt-3 space-y-2 border-t border-[var(--warn-border)] pt-2.5 text-[13.5px]">
                     {guardrailInfo.items.map((item, i) => (
                       <li key={i} className="leading-relaxed">
                         <span className="font-semibold">{item.title}:</span> {item.description}
@@ -483,11 +483,11 @@ export function DocumentInspector({
                     ))}
                   </ul>
                 ) : null}
-                <p className="mt-3 text-[12px] leading-relaxed opacity-90">
+                <p className="mt-3 text-[13.5px] leading-relaxed opacity-90">
                   <span className="font-medium">{t.recommendedAction}</span> {guardrailInfo.action}
                 </p>
                 {doc.guardrail.findings.length > 0 ? (
-                  <details className="mt-2.5 text-[11px] opacity-80">
+                  <details className="mt-2.5 text-[12.5px] opacity-80">
                     <summary className="cursor-pointer font-medium hover:opacity-100">
                       {t.technicalRuleIds}
                     </summary>
@@ -508,7 +508,7 @@ export function DocumentInspector({
                       : "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-semibold">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[14.5px] font-semibold">
                   <span className="inline-flex items-center gap-2">
                     {!doc.validation_summary.is_valid || hasWarningsOnly ? (
                       <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -523,13 +523,13 @@ export function DocumentInspector({
                           : t.allChecksPassed}
                     </span>
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums">
+                  <span className="font-mono text-[12.5px] tabular-nums">
                     {t.issuesCount(doc.validation_summary.discrepancy_count)}
                   </span>
                 </div>
 
                 {doc.validation_summary.is_valid && !hasWarningsOnly ? (
-                  <p className="mt-1.5 text-[12px] leading-relaxed">{t.allChecksPassedBody}</p>
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed">{t.allChecksPassedBody}</p>
                 ) : resolvedDiscrepancies.length > 0 ? (
                   <ul
                     className={`mt-3 space-y-3 border-t pt-3 ${
@@ -541,12 +541,12 @@ export function DocumentInspector({
                     {resolvedDiscrepancies.map((raw, idx) => {
                       const info = explainDiscrepancy(raw, currencyCode, locale);
                       return (
-                        <li key={idx} className="text-[12px] leading-relaxed">
-                          <div className="font-semibold text-[13px]">{info.title}</div>
+                        <li key={idx} className="text-[13.5px] leading-relaxed">
+                          <div className="font-semibold text-[14.5px]">{info.title}</div>
                           <p className="mt-0.5">{info.summary}</p>
                           {(info.expectedLabel || info.actualLabel || info.diffLabel) && (
                             <div
-                              className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 rounded border bg-[var(--bg)]/50 px-3 py-2 font-mono text-[11px] tabular-nums ${
+                              className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 rounded border bg-[var(--bg)]/50 px-3 py-2 font-mono text-[12.5px] tabular-nums ${
                                 hasWarningsOnly
                                   ? "border-[var(--warn-border)]"
                                   : "border-[var(--danger-border)]"
@@ -580,12 +580,12 @@ export function DocumentInspector({
                     })}
                   </ul>
                 ) : (
-                  <p className="mt-1.5 text-[12px] leading-relaxed">
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed">
                     {t.fallbackDiscrepancyHint}
                   </p>
                 )}
 
-                <details className="mt-3 text-[11px] opacity-80">
+                <details className="mt-3 text-[12.5px] opacity-80">
                   <summary className="cursor-pointer font-medium hover:opacity-100">
                     {t.technicalDetails}
                   </summary>
@@ -602,11 +602,11 @@ export function DocumentInspector({
                 <div className="surface-card overflow-hidden rounded-xl">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-subtle)]/60 px-4 py-3">
                     <div>
-                      <h3 className="text-[12px] font-medium text-[var(--ink-muted)]">
+                      <h3 className="text-[13.5px] font-medium text-[var(--ink-muted)]">
                         {t.extractedRecord}
                       </h3>
                       {effective.vat_mode ? (
-                        <span className="mt-1 inline-flex items-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-wash)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-ink)]">
+                        <span className="mt-1 inline-flex items-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-wash)] px-2 py-0.5 font-mono text-[12.5px] font-semibold text-[var(--accent-ink)]">
                           {formatVatMode(effective.vat_mode, locale)}
                         </span>
                       ) : null}
@@ -639,9 +639,9 @@ export function DocumentInspector({
                       [t.vatAmount, formatMoney(effective.vat_amount), true],
                     ].map(([label, val, isMono]) => (
                       <div key={String(label)} className="px-4 py-3">
-                        <dt className="text-[11px] text-[var(--ink-muted)]">{String(label)}</dt>
+                        <dt className="text-[12.5px] text-[var(--ink-muted)]">{String(label)}</dt>
                         <dd
-                          className={`mt-1 truncate text-[13px] font-semibold text-[var(--ink)] ${
+                          className={`mt-1 truncate text-[14.5px] font-semibold text-[var(--ink)] ${
                             isMono ? "font-mono tabular-nums" : ""
                           }`}
                           title={String(val)}
@@ -656,14 +656,14 @@ export function DocumentInspector({
                 {(supplier.name || buyer.name) && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="surface-card rounded-xl p-4">
-                      <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                      <div className="text-[12.5px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
                         {t.supplier}
                       </div>
-                      <div className="mt-1 text-[14px] font-semibold text-[var(--ink)]">
+                      <div className="mt-1 text-[15px] font-semibold text-[var(--ink)]">
                         {supplier.name ?? "—"}
                       </div>
                       {(supplier.bin || supplier.iban) && (
-                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono text-[11px] tabular-nums">
+                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono text-[12.5px] tabular-nums">
                           {supplier.bin ? (
                             <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
                               {t.binIin} {supplier.bin}
@@ -678,14 +678,14 @@ export function DocumentInspector({
                       )}
                     </div>
                     <div className="surface-card rounded-xl p-4">
-                      <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                      <div className="text-[12.5px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
                         {t.buyer}
                       </div>
-                      <div className="mt-1 text-[14px] font-semibold text-[var(--ink)]">
+                      <div className="mt-1 text-[15px] font-semibold text-[var(--ink)]">
                         {buyer.name ?? "—"}
                       </div>
                       {(buyer.bin || buyer.iban) && (
-                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono text-[11px] tabular-nums">
+                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono text-[12.5px] tabular-nums">
                           {buyer.bin ? (
                             <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-secondary)]">
                               {t.binIin} {buyer.bin}
@@ -707,12 +707,12 @@ export function DocumentInspector({
             {/* Line Items Table */}
             {lineItems.length > 0 && (
               <section>
-                <h3 className="mb-2 text-[13px] font-semibold text-[var(--ink)]">
+                <h3 className="mb-2 text-[14.5px] font-semibold text-[var(--ink)]">
                   {t.lineItemsTitle(lineItems.length)}
                 </h3>
                 <div className="overflow-x-auto border-y border-[var(--border)]">
-                  <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[12px] font-medium text-[var(--ink-secondary)]">
+                  <table className="w-full text-left text-[14.5px]">
+                    <thead className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[13.5px] font-medium text-[var(--ink-secondary)]">
                       <tr>
                         <th className="py-2 pr-4 pl-2">{t.colDescription}</th>
                         <th className="px-3 py-2 text-right">{t.colQty}</th>
@@ -726,13 +726,13 @@ export function DocumentInspector({
                           <td className="py-2.5 pr-4 pl-2 text-[var(--ink)]">
                             {String(item.description ?? "—")}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
+                          <td className="px-3 py-2.5 text-right font-mono text-[13.5px] text-[var(--ink-secondary)] tabular-nums">
                             {String(item.quantity ?? "—")}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[12px] text-[var(--ink-secondary)] tabular-nums">
+                          <td className="px-3 py-2.5 text-right font-mono text-[13.5px] text-[var(--ink-secondary)] tabular-nums">
                             {formatMoney(item.unit_price)}
                           </td>
-                          <td className="py-2.5 pl-3 pr-2 text-right font-mono text-[12px] font-medium text-[var(--ink)] tabular-nums">
+                          <td className="py-2.5 pl-3 pr-2 text-right font-mono text-[13.5px] font-medium text-[var(--ink)] tabular-nums">
                             {formatMoney(item.line_total)}
                           </td>
                         </tr>
@@ -745,7 +745,7 @@ export function DocumentInspector({
 
             {/* PII Masking Counts */}
             {piiEntries.length > 0 && (
-              <section className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border)] pb-4 text-[12px]">
+              <section className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border)] pb-4 text-[13.5px]">
                 <span className="font-medium text-[var(--ink-secondary)]">
                   {t.piiMaskedTitle}
                 </span>
@@ -753,7 +753,7 @@ export function DocumentInspector({
                   {piiEntries.map(([key, count]) => (
                     <span
                       key={key}
-                      className="rounded border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink)] tabular-nums"
+                      className="rounded border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[12.5px] text-[var(--ink)] tabular-nums"
                     >
                       {key}: {count}
                     </span>
@@ -765,7 +765,7 @@ export function DocumentInspector({
             {/* Field Evidence */}
             {evidenceEntries.length > 0 && (
               <section>
-                <h3 className="mb-2 text-[13px] font-semibold text-[var(--ink)]">
+                <h3 className="mb-2 text-[14.5px] font-semibold text-[var(--ink)]">
                   {t.fieldEvidence}
                 </h3>
                 <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
@@ -776,22 +776,22 @@ export function DocumentInspector({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-3">
-                          <span className="font-mono text-[12px] font-medium text-[var(--accent-ink)]">
+                          <span className="font-mono text-[13.5px] font-medium text-[var(--accent-ink)]">
                             {field}
                           </span>
                           {ev.source_page ? (
-                            <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                            <span className="font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
                               {t.pagePrefix}{String(ev.source_page)}
                             </span>
                           ) : null}
                           {ev.extraction_method ? (
-                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                            <span className="font-mono text-[12.5px] text-[var(--ink-muted)]">
                               {String(ev.extraction_method)}
                             </span>
                           ) : null}
                         </div>
                         {ev.source_text ? (
-                          <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-secondary)]">
+                          <p className="mt-0.5 truncate font-mono text-[12.5px] text-[var(--ink-secondary)]">
                             “{String(ev.source_text)}”
                           </p>
                         ) : null}
@@ -808,7 +808,7 @@ export function DocumentInspector({
 
             {/* Honest empty body when extracted is null and not failed/quarantined */}
             {!doc.extracted && doc.guardrail.is_safe !== false && !needsRetry && (
-              <p className="text-[13px] text-[var(--ink-muted)]">{t.noExtractedYet}</p>
+              <p className="text-[14.5px] text-[var(--ink-muted)]">{t.noExtractedYet}</p>
             )}
           </div>
         )}
@@ -817,23 +817,23 @@ export function DocumentInspector({
           <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
             {/* Audit Form */}
             <section className="xl:col-span-6">
-              <h3 className="border-b border-[var(--border)] pb-2 text-[13px] font-semibold text-[var(--ink)]">
+              <h3 className="border-b border-[var(--border)] pb-2 text-[14.5px] font-semibold text-[var(--ink)]">
                 {t.hitlTitle}
               </h3>
 
               {doc.human_review_decision && (
-                <div className="mt-3 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--ink-secondary)]">
+                <div className="mt-3 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13.5px] text-[var(--ink-secondary)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium text-[var(--ink)]">{t.currentStamp}</span>
                     <StatusBadge value={doc.human_review_decision} locale={locale} />
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--ink-muted)]">
+                  <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[12.5px] text-[var(--ink-muted)]">
                     <span>{doc.reviewed_by ?? t.unknown}</span>
                     <span>{formatDateTime(doc.reviewed_at)}</span>
                   </div>
                   {doc.review_notes ? <p className="mt-1">{doc.review_notes}</p> : null}
                   {doc.human_overrides && Object.keys(doc.human_overrides).length > 0 ? (
-                    <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-[var(--ink)]">
+                    <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[12.5px] text-[var(--ink)]">
                       {Object.entries(doc.human_overrides).map(([k, v]) => (
                         <span key={k}>
                           {t.overridePrefix} {k} ={" "}
@@ -847,7 +847,7 @@ export function DocumentInspector({
 
               <form onSubmit={handleReviewSubmit} className="mt-4 space-y-4">
                 <fieldset>
-                  <legend className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                  <legend className="text-[13.5px] font-medium text-[var(--ink-secondary)]">
                     {t.decisionLegend}
                   </legend>
                   <div className="mt-1.5 grid grid-cols-3 gap-2">
@@ -865,7 +865,7 @@ export function DocumentInspector({
                           type="button"
                           onClick={() => setDecision(opt.id)}
                           aria-pressed={active}
-                          className={`rounded-md border px-3 py-2 text-[12px] font-medium transition-colors duration-150 ${
+                          className={`rounded-md border px-3 py-2 text-[13.5px] font-medium transition-colors duration-150 ${
                             active
                               ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
                               : "border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
@@ -879,35 +879,35 @@ export function DocumentInspector({
                 </fieldset>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="block text-[12px] font-medium text-[var(--ink-secondary)]">
+                  <label className="block text-[13.5px] font-medium text-[var(--ink-secondary)]">
                     {t.reviewerLabel}
                     <input
                       value={reviewer}
                       onChange={(e) => setReviewer(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-base text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
+                      className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-base text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
                     />
                   </label>
                   {decision === "edited" && (
-                    <label className="block text-[12px] font-medium text-[var(--ink-secondary)]">
+                    <label className="block text-[13.5px] font-medium text-[var(--ink-secondary)]">
                       {t.overrideTotalLabel}
                       <input
                         value={totalOverride}
                         onChange={(e) => setTotalOverride(e.target.value)}
                         placeholder="6065920.00"
-                        className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 font-mono text-base text-[var(--ink)] tabular-nums focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
+                        className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 font-mono text-base text-[var(--ink)] tabular-nums focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
                       />
                     </label>
                   )}
                 </div>
 
-                <label className="block text-[12px] font-medium text-[var(--ink-secondary)]">
+                <label className="block text-[13.5px] font-medium text-[var(--ink-secondary)]">
                   {t.auditNotesLabel}
                   <textarea
                     rows={3}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={t.auditNotesPlaceholder}
-                    className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-base text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
+                    className="mt-1 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-base text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
                   />
                 </label>
 
@@ -915,13 +915,13 @@ export function DocumentInspector({
                   <button
                     type="submit"
                     disabled={reviewBusy || doc.status === "pending" || doc.status === "processing"}
-                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
+                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[14.5px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {reviewBusy ? t.saving : t.saveDecision}
                   </button>
                   {reviewMsg && (
                     <p
-                      className={`text-[12px] font-medium ${
+                      className={`text-[13.5px] font-medium ${
                         reviewMsg.kind === "ok"
                           ? "text-[var(--ok-ink)]"
                           : "text-[var(--danger-ink)]"
@@ -936,15 +936,15 @@ export function DocumentInspector({
 
             {/* Extraction Runs Table */}
             <section className="xl:col-span-6">
-              <h3 className="border-b border-[var(--border)] pb-2 text-[13px] font-semibold text-[var(--ink)]">
+              <h3 className="border-b border-[var(--border)] pb-2 text-[14.5px] font-semibold text-[var(--ink)]">
                 {t.extractionRunsTitle(doc.extraction_runs.length)}
               </h3>
               {doc.extraction_runs.length === 0 ? (
-                <p className="mt-3 text-[13px] text-[var(--ink-muted)]">{t.noRunsYet}</p>
+                <p className="mt-3 text-[14.5px] text-[var(--ink-muted)]">{t.noRunsYet}</p>
               ) : (
                 <div className="mt-2 overflow-x-auto border-b border-[var(--border)]">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="border-b border-[var(--border)] text-[12px] font-medium text-[var(--ink-muted)]">
+                  <table className="w-full text-left text-[13.5px]">
+                    <thead className="border-b border-[var(--border)] text-[13.5px] font-medium text-[var(--ink-muted)]">
                       <tr>
                         <th className="py-2 pr-3">{t.colVersion}</th>
                         <th className="px-2 py-2">{t.colModel}</th>
@@ -971,7 +971,7 @@ export function DocumentInspector({
                   </table>
                 </div>
               )}
-              <p className="mt-2 text-[12px] text-[var(--ink-muted)]">{t.immutableNote}</p>
+              <p className="mt-2 text-[13.5px] text-[var(--ink-muted)]">{t.immutableNote}</p>
             </section>
           </div>
         )}
@@ -990,13 +990,13 @@ export function DocumentInspector({
                   }}
                   placeholder={t.qaPlaceholder}
                   aria-label={t.qaAria}
-                  className="flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-2.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
+                  className="flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 py-2.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
                 />
                 <button
                   type="button"
                   onClick={() => void handleAsk()}
                   disabled={qaBusy || doc.status !== "processed"}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2.5 text-[14.5px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <CornerDownLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>{qaBusy ? t.searching : t.askDoc}</span>
@@ -1010,7 +1010,7 @@ export function DocumentInspector({
                     type="button"
                     disabled={qaBusy || doc.status !== "processed"}
                     onClick={() => void handleAsk(q)}
-                    className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[12px] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[13.5px] text-[var(--ink-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {q}
                   </button>
@@ -1018,14 +1018,14 @@ export function DocumentInspector({
               </div>
 
               {doc.status !== "processed" && (
-                <p className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] text-[var(--warn-ink)]">
+                <p className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[13.5px] text-[var(--warn-ink)]">
                   {t.qaProcessedOnly}
                 </p>
               )}
 
               {qaError && (
                 <div
-                  className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12px] text-[var(--danger-ink)]"
+                  className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[13.5px] text-[var(--danger-ink)]"
                   role="alert"
                 >
                   {qaError}
@@ -1034,7 +1034,7 @@ export function DocumentInspector({
             </div>
 
             {qaHistory.length === 0 ? (
-              <div className="border-t border-[var(--border)] pt-5 text-[13px] text-[var(--ink-muted)]">
+              <div className="border-t border-[var(--border)] pt-5 text-[14.5px] text-[var(--ink-muted)]">
                 <p className="max-w-[65ch]">{t.qaEmptyHint}</p>
               </div>
             ) : (
@@ -1042,7 +1042,7 @@ export function DocumentInspector({
                 {qaHistory.map((item, idx) => (
                   <section key={idx} className="py-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-[13px] font-semibold text-[var(--ink)]">
+                      <h4 className="text-[14.5px] font-semibold text-[var(--ink)]">
                         {item.question}
                       </h4>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1051,13 +1051,13 @@ export function DocumentInspector({
                           locale={locale}
                         />
                         <StatusBadge value={item.retrieval_mode} locale={locale} />
-                        <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        <span className="font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
                           {Math.round(item.latency_ms)} ms
                         </span>
                       </div>
                     </div>
 
-                    <p className="mt-2 max-w-[70ch] text-[14px] leading-relaxed text-[var(--ink)]">
+                    <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed text-[var(--ink)]">
                       {item.answer}
                     </p>
 
@@ -1066,9 +1066,9 @@ export function DocumentInspector({
                         {item.citations.map((cit, cIdx) => (
                           <li
                             key={cIdx}
-                            className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-[12px]"
+                            className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-[13.5px]"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                            <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[12.5px] text-[var(--ink-secondary)] tabular-nums">
                               <span>
                                 {t.pagePrefix}{cit.page_number}
                                 {cit.section_heading ? ` ${cit.section_heading}` : ""}

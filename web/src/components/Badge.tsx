@@ -62,7 +62,7 @@ export function StatusBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE_CLASSES[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[12.5px] font-medium leading-5 ${TONE_CLASSES[tone]}`}
     >
       {prefix ? <span className="opacity-75">{prefix}</span> : null}
       <span>{text}</span>

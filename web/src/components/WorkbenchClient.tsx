@@ -421,25 +421,25 @@ export function WorkbenchClient() {
 
           {/* Inline compact telemetry pills */}
           <div className="hidden items-center gap-2 border-l border-[var(--border)] pl-4 md:flex">
-            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums">
+            <span className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[12.5px] text-[var(--ink-secondary)] tabular-nums">
               {metrics ? t.topBar.docsCount(metrics.total_documents) : "—"}
             </span>
             {actionableCount > 0 ? (
-              <span className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--warn-ink)] tabular-nums">
+              <span className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 font-mono text-[12.5px] font-medium text-[var(--warn-ink)] tabular-nums">
                 {t.topBar.needAttention(actionableCount)}
               </span>
             ) : metrics && metrics.total_documents > 0 ? (
-              <span className="rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--ok-ink)] tabular-nums">
+              <span className="rounded-md border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 font-mono text-[12.5px] text-[var(--ok-ink)] tabular-nums">
                 {t.topBar.allClear}
               </span>
             ) : null}
             {metrics?.avg_llm_latency_ms ? (
-              <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+              <span className="font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
                 {t.topBar.avgLatency((metrics.avg_llm_latency_ms / 1000).toFixed(1))}
               </span>
             ) : null}
             {health ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[12.5px] text-[var(--ink-secondary)]">
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-[var(--ok-ink)]"
                   aria-hidden
@@ -467,7 +467,7 @@ export function WorkbenchClient() {
                   aria-label={opt.label}
                   aria-pressed={active}
                   title={opt.label}
-                  className={`px-2 font-mono text-[11px] font-medium transition-colors duration-150 ${
+                  className={`px-2 font-mono text-[12.5px] font-medium transition-colors duration-150 ${
                     active
                       ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
                       : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
@@ -485,7 +485,7 @@ export function WorkbenchClient() {
               type="button"
               onClick={() => setShieldOpen((prev) => !prev)}
               aria-expanded={shieldOpen}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[13.5px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
             >
               <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span className="hidden lg:inline">{t.topBar.piiShield}</span>
@@ -494,7 +494,7 @@ export function WorkbenchClient() {
               <div
                 role="dialog"
                 aria-label={t.topBar.privacyDialogLabel}
-                className="fixed right-4 top-[60px] z-30 w-80 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-4 text-[12px] text-[var(--ink-secondary)] shadow-[0_8px_24px_rgba(9,9,11,0.14)] sm:right-6"
+                className="fixed right-4 top-[60px] z-30 w-80 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-4 text-[13.5px] text-[var(--ink-secondary)] shadow-[0_8px_24px_rgba(9,9,11,0.14)] sm:right-6"
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-semibold text-[var(--ink)]">{t.topBar.privacyTitle}</p>
@@ -536,7 +536,7 @@ export function WorkbenchClient() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={busy}
-            className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
+            className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
           >
             <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
             <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
@@ -557,7 +557,7 @@ export function WorkbenchClient() {
       {banner && (
         <div
           role={banner.kind === "err" ? "alert" : "status"}
-          className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-[12px] font-medium sm:px-6 ${
+          className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-[13.5px] font-medium sm:px-6 ${
             banner.kind === "ok"
               ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
               : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-ink)]"
@@ -605,10 +605,10 @@ export function WorkbenchClient() {
                 <FileUp className="h-4 w-4" strokeWidth={1.75} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12px] font-semibold text-[var(--ink)]">
+                <span className="block truncate text-[13.5px] font-semibold text-[var(--ink)]">
                   {t.landing.dropzoneHint}
                 </span>
-                <span className="block truncate font-mono text-[10px] text-[var(--ink-muted)]">
+                <span className="block truncate font-mono text-[12px] text-[var(--ink-muted)]">
                   {t.landing.dropzoneSubhint}
                 </span>
               </span>
@@ -624,7 +624,7 @@ export function WorkbenchClient() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.register.searchPlaceholder}
                 aria-label={t.register.searchAria}
-                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] py-1.5 pl-8 pr-8 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px]"
+                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] py-1.5 pl-8 pr-8 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none sm:text-[14.5px]"
               />
               <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 sm:inline-flex">
                 /
@@ -636,7 +636,7 @@ export function WorkbenchClient() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label={t.register.filterStatusAria}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
               >
                 <option value="">{t.register.allStatus}</option>
                 <option value="failed">{t.register.statusFailed}</option>
@@ -649,7 +649,7 @@ export function WorkbenchClient() {
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
                 aria-label={t.register.filterTypeAria}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
               >
                 <option value="">{t.register.allTypes}</option>
                 <option value="invoice">{t.register.typeInvoice}</option>
@@ -660,7 +660,7 @@ export function WorkbenchClient() {
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
                 aria-label={t.register.sortAria}
-                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[13.5px] text-[var(--ink-secondary)] focus:border-[var(--accent)] focus:outline-none"
               >
                 <option value="action">{t.register.actionFirst}</option>
                 <option value="newest">{t.register.newest}</option>
@@ -679,11 +679,11 @@ export function WorkbenchClient() {
                 ))}
               </div>
             ) : displayedDocs.length === 0 ? (
-              <div className="p-4 text-[13px] text-[var(--ink-secondary)]">
+              <div className="p-4 text-[14.5px] text-[var(--ink-secondary)]">
                 <p className="font-semibold text-[var(--ink)]">
                   {docs.length === 0 ? t.register.noDocsTitle : t.register.noMatchTitle}
                 </p>
-                <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--ink-muted)]">
                   {docs.length === 0 ? t.register.noDocsHint : t.register.noMatchHint}
                 </p>
                 {docs.length === 0 && (
@@ -692,7 +692,7 @@ export function WorkbenchClient() {
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={busy}
-                      className="rounded-md bg-[var(--accent)] px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
+                      className="rounded-md bg-[var(--accent)] px-3 py-2 text-[13.5px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
                     >
                       {t.register.uploadPdfMax}
                     </button>
@@ -733,19 +733,19 @@ export function WorkbenchClient() {
                         }`}
                       >
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-[13px] font-medium text-[var(--ink)]">
+                          <span className="truncate text-[14.5px] font-medium text-[var(--ink)]">
                             {item.filename}
                           </span>
-                          <span className="shrink-0 font-mono text-[11px] font-medium text-[var(--ink)] tabular-nums">
+                          <span className="shrink-0 font-mono text-[12.5px] font-medium text-[var(--ink)] tabular-nums">
                             {formatCompactMoney(item.total_amount, item.currency)}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2 text-[12px] text-[var(--ink-secondary)]">
+                        <div className="mt-0.5 flex items-center justify-between gap-2 text-[13.5px] text-[var(--ink-secondary)]">
                           <span className="truncate">
                             {item.supplier_name || docTypeDisplay || t.register.unclassified}
                           </span>
                           {item.invoice_date ? (
-                            <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                            <span className="shrink-0 font-mono text-[12.5px] text-[var(--ink-muted)] tabular-nums">
                               {item.invoice_date}
                             </span>
                           ) : null}
@@ -811,7 +811,7 @@ export function WorkbenchClient() {
                 <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-[var(--ink)]">
                   {t.emptyState.title}
                 </h2>
-                <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">
+                <p className="mt-2 text-[15px] leading-relaxed text-[var(--ink-secondary)]">
                   {t.emptyState.subtitle}
                 </p>
 
@@ -820,7 +820,7 @@ export function WorkbenchClient() {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={busy}
-                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
+                    className="rounded-md bg-[var(--accent)] px-4 py-2 text-[14.5px] font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-55"
                   >
                     {t.emptyState.uploadPdfMax}
                   </button>

@@ -138,11 +138,11 @@ export function PipelineRibbon({
               )}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[12px] font-medium leading-4 text-[var(--ink)]">
+              <div className="truncate text-[13.5px] font-medium leading-5 text-[var(--ink)]">
                 {stage.label}
               </div>
               <div
-                className={`truncate font-mono text-[11px] leading-4 tabular-nums ${DETAIL_STYLE[stage.state]}`}
+                className={`truncate font-mono text-[12.5px] leading-5 tabular-nums ${DETAIL_STYLE[stage.state]}`}
                 title={stage.detail}
               >
                 {stage.detail}

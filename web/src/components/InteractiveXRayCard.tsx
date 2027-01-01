@@ -247,7 +247,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                     type="button"
                     aria-selected={selected}
                     onClick={() => setActiveId(item.id)}
-                    className={`rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-colors ${
+                    className={`rounded-lg px-2.5 py-1.5 text-[13.5px] font-semibold transition-colors ${
                       selected
                         ? "bg-[#0ea5e9] text-white shadow-sm"
                         : "text-[#3f6073] hover:text-[#071924]"
@@ -269,13 +269,13 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                   <div className="font-mono text-[16px] font-bold tracking-[-0.01em] text-[#071924] sm:text-[18px]">
                     {active.docNumber}
                   </div>
-                  <div className="truncate text-[12px] text-[#47677a]">{active.supplier}</div>
-                  <div className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[#6d8a9c]">
+                  <div className="truncate text-[13.5px] text-[#47677a]">{active.supplier}</div>
+                  <div className="mt-0.5 text-[12px] font-medium uppercase tracking-[0.06em] text-[#6d8a9c]">
                     {labels.docKind}
                   </div>
                 </div>
               </div>
-              <span className="shrink-0 rounded-full bg-[#e0f2fe] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#0369a1] tabular-nums">
+              <span className="shrink-0 rounded-full bg-[#e0f2fe] px-2.5 py-0.5 font-mono text-[12.5px] font-semibold text-[#0369a1] tabular-nums">
                 {active.latency}
               </span>
             </div>
@@ -288,7 +288,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                 return (
                   <div
                     key={row.label}
-                    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-[12px] ${
+                    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13.5px] ${
                       isDanger
                         ? "bg-[#fff1f2]"
                         : isWarn
@@ -298,11 +298,11 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                   >
                     <span className="shrink-0 text-[#47677a]">{row.label}</span>
                     {isDanger ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#fecdd3] bg-[#ffe4e6] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#be123c] tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#fecdd3] bg-[#ffe4e6] px-2.5 py-0.5 font-mono text-[12.5px] font-bold text-[#be123c] tabular-nums">
                         <span>{row.value}</span>
                       </span>
                     ) : isWarn ? (
-                      <span className="truncate rounded-full border border-[#fde68a] bg-[#fef3c7] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#92400e]">
+                      <span className="truncate rounded-full border border-[#fde68a] bg-[#fef3c7] px-2.5 py-0.5 font-mono text-[12.5px] font-semibold text-[#92400e]">
                         {row.value}
                       </span>
                     ) : (
@@ -324,7 +324,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-bold">
+                <span className="inline-flex items-center gap-1.5 text-[14px] font-bold">
                   {active.id === "guard" ? (
                     <ShieldAlert className="h-4 w-4 shrink-0 text-[#b45309]" strokeWidth={2} />
                   ) : active.id === "date" ? (
@@ -335,7 +335,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                   <span>{active.verdictTitle}</span>
                 </span>
                 <span
-                  className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                  className={`rounded-md px-2 py-0.5 font-mono text-[12.5px] font-bold tabular-nums ${
                     active.tone === "warn"
                       ? "bg-[#fef3c7] text-[#92400e]"
                       : "bg-[#ffe4e6] text-[#be123c]"
@@ -344,14 +344,14 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
                   {active.diffBadge}
                 </span>
               </div>
-              <p className="mt-1 text-[11.5px] leading-relaxed opacity-90">
+              <p className="mt-1 text-[13px] leading-relaxed opacity-90">
                 {active.verdictDetail}
               </p>
             </div>
 
             {/* Footer: Masked PII Token + CTA to /workspace */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#d5e8f4] pt-3.5 text-[11.5px]">
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-[#bae6fd] bg-[#e0f2fe]/80 px-2 py-1 font-mono text-[11px] font-semibold text-[#0369a1]">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#d5e8f4] pt-3.5 text-[13px]">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[#bae6fd] bg-[#e0f2fe]/80 px-2 py-1 font-mono text-[12.5px] font-semibold text-[#0369a1]">
                 <Lock className="h-3 w-3 shrink-0" strokeWidth={2.2} />
                 <span>{active.piiTag}</span>
               </span>
