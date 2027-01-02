@@ -189,7 +189,7 @@ export default function LandingPage() {
 
       {/* Reference-style Navigation Bar */}
       <header className="relative z-30 border-b border-transparent">
-        <div className="mx-auto flex h-20 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
+        <div className="mx-auto flex h-20 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-8">
           <Link
             href="/"
             className="flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-85"
@@ -291,9 +291,9 @@ export default function LandingPage() {
             <FourPointStar className="pointer-events-none absolute bottom-10 left-[38%] hidden h-6 w-6 text-[var(--accent)] opacity-85 sm:block" />
 
             <div className="lg:col-span-6">
-              <h1 className="text-[38px] font-bold leading-[1.1] tracking-[-0.03em] text-[var(--ink)] sm:text-[50px]">
+              <h1 className="text-[30px] font-bold leading-[1.12] tracking-[-0.03em] text-[var(--ink)] sm:text-[44px] lg:text-[50px]">
                 {heroParts.before}
-                <span className="relative inline-block whitespace-nowrap">
+                <span className="relative inline-block sm:whitespace-nowrap">
                   <span>{heroParts.circled}</span>
                   <svg
                     viewBox="0 0 320 74"
@@ -320,7 +320,7 @@ export default function LandingPage() {
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
                   href="/workspace"
-                  className="btn-primary-glow inline-flex h-12 items-center gap-2 rounded-full px-7 text-[15px] font-semibold"
+                  className="btn-primary-glow inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-7 text-[15px] font-semibold sm:w-auto"
                 >
                   <span>{l.primaryCta}</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
@@ -544,7 +544,7 @@ export default function LandingPage() {
               <div className="mt-8">
                 <Link
                   href="/workspace"
-                  className="btn-primary-glow inline-flex h-12 items-center gap-2 rounded-full px-7 text-[15px] font-semibold"
+                  className="btn-primary-glow inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-7 text-[15px] font-semibold sm:w-auto"
                 >
                   <span>{l.closingCta}</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
@@ -675,14 +675,14 @@ export default function LandingPage() {
               </ul>
             )}
 
-            <div className="grid grid-cols-3 divide-x divide-[var(--border)] border-t border-[var(--border)]">
-              <div className="px-6 py-4">
+            <div className="grid grid-cols-1 divide-y divide-[var(--border)] border-t border-[var(--border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="px-5 py-3.5 sm:px-6 sm:py-4">
                 <div className="text-[12.5px] font-medium text-[var(--ink-muted)]">{l.statDocs}</div>
                 <div className="mt-0.5 font-mono text-[16px] font-bold text-[var(--ink)] tabular-nums">
                   {metrics ? metrics.total_documents : "—"}
                 </div>
               </div>
-              <div className="px-6 py-4">
+              <div className="px-5 py-3.5 sm:px-6 sm:py-4">
                 <div className="text-[12.5px] font-medium text-[var(--ink-muted)]">
                   {l.statAvgTime}
                 </div>
@@ -692,7 +692,7 @@ export default function LandingPage() {
                     : "—"}
                 </div>
               </div>
-              <div className="px-6 py-4">
+              <div className="px-5 py-3.5 sm:px-6 sm:py-4">
                 <div className="text-[12.5px] font-medium text-[var(--ink-muted)]">{l.statModel}</div>
                 <div className="mt-0.5 truncate font-mono text-[15px] font-bold text-[var(--accent)]">
                   {l.statPiiActive}

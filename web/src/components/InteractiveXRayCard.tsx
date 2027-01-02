@@ -231,7 +231,7 @@ export function InteractiveXRayCard({ locale }: { locale: Locale }) {
         {/* Outer Frosted Glass Frame (PDF Document Sheet, NOT a bank card) */}
         <div className="relative z-10 rounded-[26px] border border-white/25 bg-white/[0.11] p-2.5 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.62)] backdrop-blur-xl transition-transform duration-300 lg:-rotate-2 lg:hover:rotate-0">
           {/* Inner Light-Frosted PDF Invoice Sheet */}
-          <div className="rounded-[18px] bg-[#f5fbff]/[0.96] p-5 text-[#071924] shadow-inner sm:p-6">
+          <div className="rounded-[18px] bg-[#f5fbff]/[0.96] p-4 text-[#071924] shadow-inner sm:p-6">
             {/* Top Segmented Scenario Tabs inside the Sheet */}
             <div
               className="grid grid-cols-3 gap-1 rounded-xl bg-[#e3f1fa] p-1"

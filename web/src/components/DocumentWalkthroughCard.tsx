@@ -388,7 +388,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
           </div>
 
           {/* Dates Strip — Zone: "dates" */}
-          <div className="mt-3 grid grid-cols-3 gap-2 text-[12.5px]">
+          <div className="mt-3 grid grid-cols-1 gap-2 text-[12.5px] sm:grid-cols-3">
             <div className="rounded-lg bg-white px-2.5 py-2 border border-[#e3eff7]">
               <div className="text-[12px] text-[#638092]">{s.issueDate}</div>
               <div className="mt-0.5 font-mono font-semibold text-[#071924] tabular-nums">
@@ -506,27 +506,29 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
           </button>
 
           {/* Line Items Table (3 real items from KZ_INV_050.json) */}
-          <div className="mt-3.5 overflow-hidden rounded-xl border border-[#e1edf5] bg-white">
-            <div className="grid grid-cols-12 gap-1 bg-[#f0f7fc] px-3 py-1.5 text-[12px] font-semibold text-[#557487]">
-              <span className="col-span-6">{s.itemHeader}</span>
-              <span className="col-span-3 text-right">{s.qtyHeader}</span>
-              <span className="col-span-3 text-right">{s.sumHeader}</span>
-            </div>
-            <div className="divide-y divide-[#ebf3f8]">
-              {s.items.map((item) => (
-                <div
-                  key={item.name}
-                  className="grid grid-cols-12 items-center gap-1 px-3 py-1.5 text-[12px]"
-                >
-                  <span className="col-span-6 truncate text-[#1f3b4d]">{item.name}</span>
-                  <span className="col-span-3 text-right font-mono text-[12px] text-[#5e7c8f] tabular-nums">
-                    {item.qty}
-                  </span>
-                  <span className="col-span-3 text-right font-mono font-semibold text-[#071924] tabular-nums">
-                    {item.total}
-                  </span>
-                </div>
-              ))}
+          <div className="mt-3.5 overflow-x-auto rounded-xl border border-[#e1edf5] bg-white">
+            <div className="min-w-[360px]">
+              <div className="grid grid-cols-12 gap-1 bg-[#f0f7fc] px-3 py-1.5 text-[12px] font-semibold text-[#557487]">
+                <span className="col-span-6">{s.itemHeader}</span>
+                <span className="col-span-3 text-right">{s.qtyHeader}</span>
+                <span className="col-span-3 text-right">{s.sumHeader}</span>
+              </div>
+              <div className="divide-y divide-[#ebf3f8]">
+                {s.items.map((item) => (
+                  <div
+                    key={item.name}
+                    className="grid grid-cols-12 items-center gap-1 px-3 py-1.5 text-[12px]"
+                  >
+                    <span className="col-span-6 truncate text-[#1f3b4d]">{item.name}</span>
+                    <span className="col-span-3 text-right font-mono text-[12px] text-[#5e7c8f] tabular-nums">
+                      {item.qty}
+                    </span>
+                    <span className="col-span-3 text-right font-mono font-semibold text-[#071924] tabular-nums">
+                      {item.total}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -547,7 +549,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                 <StepCalloutBadge step={current} />
               </>
             ) : null}
-            <div className="grid grid-cols-3 gap-2 text-[12.5px]">
+            <div className="grid grid-cols-1 gap-2 text-[12.5px] sm:grid-cols-3">
               <div>
                 <div className="text-[12px] text-[#5e7c8f]">{s.subtotal}</div>
                 <div className="font-mono font-semibold text-[#071924] tabular-nums">
@@ -560,7 +562,7 @@ export function DocumentWalkthroughCard({ locale }: { locale: Locale }) {
                   561 720.00 ₸
                 </div>
               </div>
-              <div className="text-right">
+              <div className="sm:text-right">
                 <div className="text-[12px] text-[#5e7c8f]">{s.total}</div>
                 <div className="font-mono font-bold text-[#047857] tabular-nums">
                   5 242 720.00 ₸

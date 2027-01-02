@@ -378,7 +378,7 @@ export function DocumentInspector({
       <nav
         role="tablist"
         aria-label={t.tabsAria}
-        className="flex items-center gap-6 border-b border-[var(--border)] px-5 sm:px-6"
+        className="flex items-center gap-5 overflow-x-auto whitespace-nowrap border-b border-[var(--border)] px-5 sm:gap-6 sm:px-6"
       >
         {(
           [
@@ -395,7 +395,7 @@ export function DocumentInspector({
               type="button"
               aria-selected={active}
               onClick={() => onTabChange(id)}
-              className={`relative -mb-px inline-flex items-center gap-2 border-b-2 py-3 text-[14.5px] font-medium transition-colors duration-150 ${
+              className={`relative -mb-px inline-flex shrink-0 items-center gap-2 border-b-2 py-3 text-[14.5px] font-medium transition-colors duration-150 ${
                 active
                   ? "border-[var(--accent)] text-[var(--ink)]"
                   : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
@@ -711,7 +711,7 @@ export function DocumentInspector({
                   {t.lineItemsTitle(lineItems.length)}
                 </h3>
                 <div className="overflow-x-auto border-y border-[var(--border)]">
-                  <table className="w-full text-left text-[14.5px]">
+                  <table className="w-full min-w-[460px] text-left text-[14.5px]">
                     <thead className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[13.5px] font-medium text-[var(--ink-secondary)]">
                       <tr>
                         <th className="py-2 pr-4 pl-2">{t.colDescription}</th>
@@ -850,7 +850,7 @@ export function DocumentInspector({
                   <legend className="text-[13.5px] font-medium text-[var(--ink-secondary)]">
                     {t.decisionLegend}
                   </legend>
-                  <div className="mt-1.5 grid grid-cols-3 gap-2">
+                  <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {(
                       [
                         { id: "approved", label: t.optApprove },

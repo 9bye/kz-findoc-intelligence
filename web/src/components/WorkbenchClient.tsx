@@ -97,6 +97,7 @@ export function WorkbenchClient() {
   const t = MESSAGES[locale];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const dossierRef = useRef<HTMLElement>(null);
   const urlInitializedRef = useRef(false);
   const selectedIdRef = useRef<string | null>(null);
   const refreshAbortRef = useRef<AbortController | null>(null);
@@ -335,6 +336,9 @@ export function WorkbenchClient() {
     selectIdState(id);
     syncUrl(id, activeTab);
     void loadDocumentDetail(id);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      dossierRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
   }
 
   function handleTabChange(tab: InspectorTab) {
@@ -394,7 +398,7 @@ export function WorkbenchClient() {
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)]">
       {/* Top Bar */}
-      <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--bg-elevated)]/90 px-4 backdrop-blur-md sm:px-6">
+      <header className="relative z-20 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-[var(--border)] bg-[var(--bg-elevated)]/90 px-4 py-2 backdrop-blur-md sm:h-16 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-0">
         <div className="flex min-w-0 items-center gap-4">
           <Link
             href="/"
@@ -484,7 +488,7 @@ export function WorkbenchClient() {
               <div
                 role="dialog"
                 aria-label={t.topBar.privacyDialogLabel}
-                className="fixed right-4 top-[60px] z-30 w-80 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-4 text-[13.5px] text-[var(--ink-secondary)] shadow-[0_8px_24px_rgba(9,9,11,0.14)] sm:right-6"
+                className="fixed right-4 top-[60px] z-30 w-80 max-w-[calc(100vw-2rem)] rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-4 text-[13.5px] text-[var(--ink-secondary)] shadow-[0_8px_24px_rgba(9,9,11,0.14)] sm:right-6"
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-semibold text-[var(--ink)]">{t.topBar.privacyTitle}</p>
@@ -539,7 +543,7 @@ export function WorkbenchClient() {
                   <div
                     role="menu"
                     aria-label={t.topBar.exportMenuLabel}
-                    className="fixed right-4 top-[60px] z-30 w-64 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] p-1.5 text-[13.5px] text-[var(--ink)] shadow-[0_8px_24px_rgba(9,9,11,0.16)] sm:right-6"
+                    className="fixed right-4 top-[60px] z-30 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] p-1.5 text-[13.5px] text-[var(--ink)] shadow-[0_8px_24px_rgba(9,9,11,0.16)] sm:right-6"
                   >
                     <a
                       role="menuitem"
@@ -578,7 +582,7 @@ export function WorkbenchClient() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={busy}
-                className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
+                className="btn-primary-glow inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55 sm:px-3.5"
               >
                 <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
                 <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
@@ -710,7 +714,7 @@ export function WorkbenchClient() {
                 </select>
               </div>
 
-              <div className="flex-1 overflow-y-auto">
+              <div className="max-h-[34vh] flex-1 overflow-y-auto lg:max-h-none">
                 {loading ? (
                   <div className="divide-y divide-[var(--border)]">
                     {[0, 1, 2].map((idx) => (
@@ -813,7 +817,11 @@ export function WorkbenchClient() {
         </aside>
 
         {/* Right Document Dossier */}
-        <section className="min-w-0 bg-[var(--bg)]" aria-label={t.emptyState.dossierAria}>
+        <section
+          ref={dossierRef}
+          className="min-w-0 scroll-mt-4 bg-[var(--bg)]"
+          aria-label={t.emptyState.dossierAria}
+        >
           {selectedDoc ? (
             <DocumentInspector
               key={selectedDoc.document_id}
