@@ -769,12 +769,39 @@ describe("KZ FinDoc workbench UI (RU / KK / EN)", () => {
     expect(screen.getByRole("button", { name: "Выбрать PDF" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Загрузить PDF" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Загрузить PDF (до 4 МБ)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Экспорт" })).not.toBeInTheDocument();
     expect(screen.queryByText("gemini-3.5-flash-lite")).not.toBeInTheDocument();
     expect(screen.queryByText("ЭСФ / Счета")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Защита ПДн" }));
     expect(screen.getByText("Защита персональных данных")).toBeInTheDocument();
     expect(screen.queryByText(/Gemini Free Tier/i)).not.toBeInTheDocument();
+  });
+
+  it("shows export dropdown with Excel and CSV links when documents are loaded", async () => {
+    const doc1 = makeSummary({ document_id: "doc-1", filename: "first.pdf", is_valid: true });
+    const doc2 = makeSummary({ document_id: "doc-2", filename: "second.pdf", is_valid: false });
+    mockWorkbenchApi(fetchMock, doc1, doc2);
+
+    render(<WorkbenchClient />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Экспорт" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Экспорт" }));
+    expect(screen.getByRole("menuitem", { name: "Excel (.xlsx) — все файлы" })).toHaveAttribute(
+      "href",
+      "/api/documents/export?format=xlsx&scope=all",
+    );
+    expect(screen.getByRole("menuitem", { name: "Excel (.xlsx) — одобренные" })).toHaveAttribute(
+      "href",
+      "/api/documents/export?format=xlsx&scope=approved",
+    );
+    expect(screen.getByRole("menuitem", { name: "CSV — таблица для 1С" })).toHaveAttribute(
+      "href",
+      "/api/documents/export?format=csv&scope=all",
+    );
   });
 
   it("hides internal LLM model and stack names from the landing page and footer", () => {

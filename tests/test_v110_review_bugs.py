@@ -124,7 +124,7 @@ async def test_switching_hitl_from_edited_to_approved_restores_extracted_fields(
         extractor = LLMExtractor(settings=settings, http_client=http_client)
         pipeline = InvoicePipeline(settings=settings, extractor=extractor)
         app = create_app(settings=settings, pipeline=pipeline, auto_create_tables=True)
-        assert app.version == __version__ == "1.10.0"
+        assert app.version == __version__
 
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(
