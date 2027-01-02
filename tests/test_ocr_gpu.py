@@ -27,7 +27,9 @@ def test_resolve_ocr_provider_auto_and_explicit_fallbacks() -> None:
 
 
 def test_build_rapidocr_params_per_device() -> None:
-    pytest.importorskip("rapidocr")
+    rapidocr_mod = pytest.importorskip("rapidocr")
+    if not hasattr(rapidocr_mod, "EngineType"):
+        pytest.skip("rapidocr is not installed (empty namespace directory)")
     cpu_params = build_rapidocr_params("cyrillic", "cpu", gpu_device_id=0)
     assert "EngineConfig.onnxruntime.use_cuda" not in cpu_params
     assert "EngineConfig.onnxruntime.use_dml" not in cpu_params

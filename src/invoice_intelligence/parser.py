@@ -1,13 +1,17 @@
-"""PDF text extraction using pypdf with SHA-256 hashing, scan detection & optional OCR."""
+"""PDF text extraction using pdfplumber (layout/tables) with pypdf fallback & optional OCR."""
 
 import hashlib
+import logging
 import re
 from io import BytesIO
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
+import pdfplumber
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
+
+logger = logging.getLogger(__name__)
 
 _LAT_CHAR_RE = re.compile(r"[A-Za-z]")
 _CYR_CHAR_RE = re.compile(r"[А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]")
@@ -225,6 +229,108 @@ class PdfPageLimitError(ValueError):
         super().__init__(f"PDF has {page_count} pages, exceeding maximum {max_pages}.")
 
 
+def _normalize_table_cell(value: str | None) -> str:
+    if not value:
+        return ""
+    cleaned = re.sub(r"\s*\n\s*", " ", value.strip())
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    return cleaned.replace("|", r"\|")
+
+
+def _format_markdown_table(raw_table: list[list[str | None]]) -> str:
+    """Format a pdfplumber extracted table as compact Markdown, collapsing wrapped numbers."""
+    rows = [[_normalize_table_cell(cell) for cell in row] for row in raw_table]
+    rows = [row for row in rows if any(cell for cell in row)]
+    if len(rows) < 2:
+        return ""
+
+    max_cols = max(len(row) for row in rows)
+    padded = [row + [""] * (max_cols - len(row)) for row in rows]
+    non_empty_cols = [c for c in range(max_cols) if any(row[c] for row in padded)]
+    if len(non_empty_cols) < 2:
+        return ""
+
+    compact = [[row[c] for c in non_empty_cols] for row in padded]
+    header = "| " + " | ".join(compact[0]) + " |"
+    separator = "| " + " | ".join("---" for _ in compact[0]) + " |"
+    body = ["| " + " | ".join(row) + " |" for row in compact[1:]]
+    return "\n".join([header, separator, *body])
+
+
+def _is_point_inside_bbox(
+    x: float,
+    y: float,
+    bbox: tuple[float, float, float, float],
+    pad: float = 1.0,
+) -> bool:
+    x0, top, x1, bottom = bbox
+    return (x0 - pad) <= x <= (x1 + pad) and (top - pad) <= y <= (bottom + pad)
+
+
+def _extract_non_table_blocks(
+    plumber_page: Any,
+    bboxes: list[tuple[float, float, float, float]],
+) -> list[tuple[float, str]]:
+    """Extract text lines located outside detected table bboxes, keyed by vertical top."""
+
+    def _keep_outside(obj: dict[str, Any]) -> bool:
+        if obj.get("object_type") != "char":
+            return True
+        cx = (float(obj.get("x0", 0.0)) + float(obj.get("x1", 0.0))) / 2.0
+        cy = (float(obj.get("top", 0.0)) + float(obj.get("bottom", 0.0))) / 2.0
+        return not any(_is_point_inside_bbox(cx, cy, bbox) for bbox in bboxes)
+
+    filtered = plumber_page.filter(_keep_outside)
+    lines = filtered.extract_text_lines(x_tolerance=2, y_tolerance=3) or []
+    blocks: list[tuple[float, str]] = []
+    cur_top: float | None = None
+    cur_bottom: float = 0.0
+    cur_lines: list[str] = []
+
+    for line in sorted(lines, key=lambda ln: (float(ln.get("top", 0.0)), float(ln.get("x0", 0.0)))):
+        txt = (line.get("text") or "").strip()
+        if not txt:
+            continue
+        top = float(line.get("top", 0.0))
+        bottom = float(line.get("bottom", top))
+        if cur_top is None:
+            cur_top = top
+            cur_bottom = bottom
+            cur_lines = [txt]
+        elif top - cur_bottom <= 14.0:
+            cur_lines.append(txt)
+            cur_bottom = max(cur_bottom, bottom)
+        else:
+            blocks.append((cur_top, "\n".join(cur_lines)))
+            cur_top = top
+            cur_bottom = bottom
+            cur_lines = [txt]
+
+    if cur_top is not None and cur_lines:
+        blocks.append((cur_top, "\n".join(cur_lines)))
+    return blocks
+
+
+def _extract_page_text_pdfplumber(plumber_page: Any) -> str:
+    """Extract layout-aware text and Markdown tables from a single pdfplumber page."""
+    detected = plumber_page.find_tables() or []
+    table_items: list[tuple[float, tuple[float, float, float, float], str]] = []
+    for tbl in detected:
+        md = _format_markdown_table(tbl.extract() or [])
+        if md:
+            bbox = tuple(float(v) for v in tbl.bbox)
+            table_items.append((bbox[1], bbox, md))  # type: ignore[arg-type]
+
+    if not table_items:
+        return (plumber_page.extract_text(x_tolerance=2, y_tolerance=3) or "").strip()
+
+    bboxes = [item[1] for item in table_items]
+    elements: list[tuple[float, str]] = _extract_non_table_blocks(plumber_page, bboxes)
+    elements.extend((top, md) for top, _, md in table_items)
+    elements.sort(key=lambda item: item[0])
+    return "\n\n".join(text for _, text in elements if text.strip()).strip()
+
+
 def parse_pdf(
     source: Path | bytes,
     filename: str | None = None,
@@ -232,7 +338,7 @@ def parse_pdf(
     ocr_engine: _BasicOcrEngine | None = None,
     max_pages: int | None = None,
 ) -> ParsedDocument:
-    """Extract text layer page-by-page from a PDF, applying OCR to scanned or garbled pages."""
+    """Extract layout-aware text and Markdown tables from a PDF, with pypdf fallback & OCR."""
     if isinstance(source, Path):
         raw_bytes = source.read_bytes()
         resolved_name = filename or source.name
@@ -246,9 +352,25 @@ def parse_pdf(
     if max_pages is not None and page_total > max_pages:
         raise PdfPageLimitError(page_total, max_pages)
 
+    plumber_texts: list[str] | None = None
+    try:
+        with pdfplumber.open(BytesIO(raw_bytes)) as pdf:
+            plumber_texts = [_extract_page_text_pdfplumber(page) for page in pdf.pages]
+    except Exception as exc:
+        logger.warning(
+            "pdfplumber layout extraction failed for %s (%s); falling back to pypdf",
+            resolved_name,
+            type(exc).__name__,
+        )
+
     pages: list[ParsedPage] = []
     for idx, page in enumerate(reader.pages, start=1):
-        page_text = (page.extract_text() or "").strip()
+        pypdf_text = (page.extract_text() or "").strip()
+        if plumber_texts is not None and idx - 1 < len(plumber_texts):
+            candidate = plumber_texts[idx - 1].strip()
+            page_text = candidate if candidate else pypdf_text
+        else:
+            page_text = pypdf_text
         char_count = len(page_text)
         is_scanned = char_count < min_chars_per_page
         has_garbled = (not is_scanned) and is_garbled_ocr_text(page_text)

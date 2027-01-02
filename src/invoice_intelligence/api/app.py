@@ -1,10 +1,12 @@
 """Async FastAPI application for uploading, processing, and validating PDF invoices."""
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import uuid4
 
 import anyio
 from fastapi import (
@@ -22,6 +24,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from invoice_intelligence import __version__
+from invoice_intelligence.api.logging_utils import (
+    configure_structured_logging,
+    request_id_ctx,
+    sanitize_request_id,
+)
 from invoice_intelligence.api.rate_limit import DatabaseRateLimiter, extract_client_ip
 from invoice_intelligence.api.schemas import (
     ContractQARequest,
@@ -48,6 +55,11 @@ from invoice_intelligence.db.session import (
     create_engine_and_sessionmaker,
     ensure_migrations_up_to_date,
     init_db,
+)
+from invoice_intelligence.exporter import (
+    build_documents_csv,
+    build_documents_xlsx,
+    filter_approved_records,
 )
 from invoice_intelligence.extractor import LLMExtractor
 from invoice_intelligence.parser import (
@@ -374,6 +386,7 @@ def create_app(
         else (build_embedding_provider(runtime_settings) if runtime_settings.rag_enabled else None)
     )
     runtime_qa_engine = qa_engine or ContractQAEngine(runtime_settings)
+    configure_structured_logging(runtime_settings.json_logs_enabled)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -403,9 +416,9 @@ def create_app(
         version=__version__,
         description=(
             "Async PDF invoice processing API for Kazakhstan FinTech: "
-            "pypdf parsing, prompt-injection guardrails, PII masking, "
+            "layout-aware pdfplumber parsing, prompt-injection guardrails, PII masking, "
             "dual-provider LLM extraction, deterministic compliance validation, "
-            "and PostgreSQL persistence."
+            "Excel/CSV export, and PostgreSQL persistence."
         ),
         lifespan=lifespan,
     )
@@ -421,6 +434,42 @@ def create_app(
             allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["*"],
         )
+
+    @app.middleware("http")
+    async def request_id_and_logging_middleware(request: Request, call_next):
+        req_id = sanitize_request_id(request.headers.get("X-Request-ID")) or uuid4().hex[:16]
+        token = request_id_ctx.set(req_id)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
+            logger.error(
+                "HTTP request failed",
+                extra={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": 500,
+                    "duration_ms": duration_ms,
+                    "request_id": req_id,
+                },
+            )
+            request_id_ctx.reset(token)
+            raise
+        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        response.headers["X-Request-ID"] = req_id
+        logger.info(
+            "HTTP request completed",
+            extra={
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": duration_ms,
+                "request_id": req_id,
+            },
+        )
+        request_id_ctx.reset(token)
+        return response
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -864,6 +913,49 @@ def create_app(
                 document_type=document_type,
             )
         return DocumentListResponse(total=total, items=[_to_summary(row) for row in rows])
+
+    @app.get("/documents/export", tags=["documents"])
+    async def export_documents(
+        request: Request,
+        export_format: Annotated[Literal["xlsx", "csv"], Query(alias="format")] = "xlsx",
+        scope: Annotated[Literal["all", "approved"], Query()] = "all",
+        document_id: Annotated[str | None, Query()] = None,
+    ) -> Response:
+        repo: DocumentRepository = request.app.state.repository
+        session_factory = request.app.state.session_factory
+        async with session_factory() as session:
+            if document_id:
+                record = await repo.get_by_id(session, document_id)
+                if record is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=f"Document '{document_id}' not found.",
+                    )
+                records = [record]
+            else:
+                records, _ = await repo.list_documents(session, limit=500, offset=0)
+
+        if scope == "approved" and not document_id:
+            records = filter_approved_records(records)
+
+        if export_format == "csv":
+            payload = build_documents_csv(records)
+            media_type = "text/csv; charset=utf-8"
+            ext = "csv"
+        else:
+            payload = build_documents_xlsx(records)
+            media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ext = "xlsx"
+
+        stem = f"kz_findoc_{document_id[:8]}" if document_id else f"kz_findoc_{scope}"
+        return Response(
+            content=payload,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{stem}.{ext}"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get(
         "/documents/{document_id}",

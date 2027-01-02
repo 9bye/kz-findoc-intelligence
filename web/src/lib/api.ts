@@ -244,6 +244,18 @@ export async function askDocumentQA(
   return parseJson<ContractQAResponse>(res);
 }
 
+export function getExportUrl(
+  format: "xlsx" | "csv",
+  scope: "all" | "approved" = "all",
+  documentId?: string,
+): string {
+  const params = new URLSearchParams();
+  params.set("format", format);
+  params.set("scope", scope);
+  if (documentId) params.set("document_id", documentId);
+  return `${API_BASE}/documents/export?${params.toString()}`;
+}
+
 export async function deleteDocument(documentId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/documents/${encodeURIComponent(documentId)}`, {
     method: "DELETE",

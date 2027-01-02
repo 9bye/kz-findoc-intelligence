@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     openai_fallback_models: str = ""
+    openai_use_json_schema: bool = True
+    json_logs_enabled: bool = True
 
     api_timeout: int = Field(default=60, ge=5, le=300)
     default_vat_rate: Decimal = Decimal("0.12")

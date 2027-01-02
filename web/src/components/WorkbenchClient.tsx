@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileUp, Inbox, Moon, RefreshCw, Search, ShieldCheck, Sun, X } from "lucide-react";
+import { Download, FileUp, Inbox, Moon, RefreshCw, Search, ShieldCheck, Sun, X } from "lucide-react";
 import {
   getDocumentDetail,
+  getExportUrl,
   getHealth,
   getMetricsSummary,
   listDocuments,
@@ -89,6 +90,7 @@ export function WorkbenchClient() {
   const [busy, setBusy] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [shieldOpen, setShieldOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -521,15 +523,67 @@ export function WorkbenchClient() {
             onChange={(e) => void handleUpload(e.target.files?.[0] ?? null)}
           />
           {!loading && docs.length === 0 ? null : (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={busy}
-              className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
-            >
-              <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
-              <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
-            </button>
+            <>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setExportOpen((prev) => !prev)}
+                  aria-expanded={exportOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[13.5px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  <span className="hidden sm:inline">{t.topBar.exportBtn}</span>
+                </button>
+                {exportOpen && (
+                  <div
+                    role="menu"
+                    aria-label={t.topBar.exportMenuLabel}
+                    className="fixed right-4 top-[60px] z-30 w-64 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] p-1.5 text-[13.5px] text-[var(--ink)] shadow-[0_8px_24px_rgba(9,9,11,0.16)] sm:right-6"
+                  >
+                    <a
+                      role="menuitem"
+                      href={getExportUrl("xlsx", "all")}
+                      download
+                      onClick={() => setExportOpen(false)}
+                      className="flex items-center gap-2 rounded-md px-3 py-2 transition-colors hover:bg-[var(--accent-wash)] hover:text-[var(--accent-ink)]"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.85} />
+                      <span>{t.topBar.exportXlsxAll}</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      href={getExportUrl("xlsx", "approved")}
+                      download
+                      onClick={() => setExportOpen(false)}
+                      className="flex items-center gap-2 rounded-md px-3 py-2 transition-colors hover:bg-[var(--accent-wash)] hover:text-[var(--accent-ink)]"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.85} />
+                      <span>{t.topBar.exportXlsxApproved}</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      href={getExportUrl("csv", "all")}
+                      download
+                      onClick={() => setExportOpen(false)}
+                      className="flex items-center gap-2 rounded-md px-3 py-2 transition-colors hover:bg-[var(--accent-wash)] hover:text-[var(--accent-ink)]"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.85} />
+                      <span>{t.topBar.exportCsvAll}</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy}
+                className="btn-primary-glow inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <FileUp className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>{busy ? t.topBar.processing : t.topBar.uploadPdf}</span>
+              </button>
+            </>
           )}
 
           <button

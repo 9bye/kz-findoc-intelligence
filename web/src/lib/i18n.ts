@@ -24,6 +24,11 @@ export interface UiMessages {
     uploadPdf: string;
     processing: string;
     refreshLabel: string;
+    exportBtn: string;
+    exportMenuLabel: string;
+    exportXlsxAll: string;
+    exportXlsxApproved: string;
+    exportCsvAll: string;
   };
   register: {
     ariaLabel: string;
@@ -293,6 +298,11 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       uploadPdf: "Загрузить PDF",
       processing: "Обработка…",
       refreshLabel: "Обновить список документов и метрики",
+      exportBtn: "Экспорт",
+      exportMenuLabel: "Экспорт проверенных документов",
+      exportXlsxAll: "Excel (.xlsx) — все файлы",
+      exportXlsxApproved: "Excel (.xlsx) — одобренные",
+      exportCsvAll: "CSV — таблица для 1С",
     },
     register: {
       ariaLabel: "Реестр документов",
@@ -722,6 +732,11 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       uploadPdf: "PDF жүктеу",
       processing: "Өңделуде…",
       refreshLabel: "Құжаттар тізімі мен көрсеткіштерді жаңарту",
+      exportBtn: "Экспорт",
+      exportMenuLabel: "Тексерілген құжаттарды экспорттау",
+      exportXlsxAll: "Excel (.xlsx) — барлығы",
+      exportXlsxApproved: "Excel (.xlsx) — мақұлданған",
+      exportCsvAll: "CSV — 1С кестесі",
     },
     register: {
       ariaLabel: "Құжаттар тізілімі",
@@ -1151,6 +1166,11 @@ export const MESSAGES: Record<Locale, UiMessages> = {
       uploadPdf: "Upload PDF",
       processing: "Processing…",
       refreshLabel: "Refresh documents and metrics",
+      exportBtn: "Export",
+      exportMenuLabel: "Export audited documents",
+      exportXlsxAll: "Excel (.xlsx) — all files",
+      exportXlsxApproved: "Excel (.xlsx) — approved only",
+      exportCsvAll: "CSV — spreadsheet / 1C",
     },
     register: {
       ariaLabel: "Document register",

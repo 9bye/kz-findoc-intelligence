@@ -316,6 +316,7 @@ class LLMExtractor:
         payload = {
             "model": self.settings.ollama_model,
             "stream": False,
+            "think": False,
             "format": schema,
             "options": {"temperature": 0, "num_ctx": num_ctx, "num_predict": num_predict},
             "messages": [
@@ -339,21 +340,46 @@ class LLMExtractor:
         allow_pii_placeholders: bool = False,
         base_prompt: str = SYSTEM_PROMPT,
         model_name: str | None = None,
+        schema_name: str = "document_extraction",
     ) -> tuple[str, int, int]:
         url = f"{self.settings.openai_base_url.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {self.settings.effective_openai_api_key}"}
         system_prompt = base_prompt + (_PII_RULE if allow_pii_placeholders else "")
         schema_prompt = f"{system_prompt}\nJSON Schema:\n{json.dumps(schema, ensure_ascii=False)}"
+        target_model = model_name or self.settings.openai_model
+        use_json_schema = bool(self.settings.openai_use_json_schema)
+
+        response_format: dict[str, Any] = (
+            {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "strict": False,
+                    "schema": schema,
+                },
+            }
+            if use_json_schema
+            else {"type": "json_object"}
+        )
+
         payload = {
-            "model": model_name or self.settings.openai_model,
+            "model": target_model,
             "temperature": 0,
-            "response_format": {"type": "json_object"},
+            "response_format": response_format,
             "messages": [
                 {"role": "system", "content": schema_prompt},
                 {"role": "user", "content": f"Extract structured JSON from:\n\n{text}"},
             ],
         }
         response = client.post(url, headers=headers, json=payload)
+        if response.status_code == 400 and use_json_schema:
+            logger.warning(
+                "OpenAI-compatible endpoint rejected json_schema (HTTP 400) for model=%s; "
+                "falling back to json_object",
+                target_model,
+            )
+            payload["response_format"] = {"type": "json_object"}
+            response = client.post(url, headers=headers, json=payload)
         response.raise_for_status()
         body = response.json()
         raw_content = body["choices"][0]["message"]["content"]
@@ -433,6 +459,7 @@ class LLMExtractor:
                             allow_pii_placeholders=allow_pii,
                             base_prompt=base_prompt,
                             model_name=model_id,
+                            schema_name=model_cls.__name__,
                         )
                     cleaned = _extract_json_payload(raw_content)
                     if redactions:
