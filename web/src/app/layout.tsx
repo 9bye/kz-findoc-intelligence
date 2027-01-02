@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Manrope } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 const manrope = Manrope({
@@ -40,6 +41,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-[var(--bg)] font-sans text-[var(--ink)] antialiased">
         {children}
+        <Analytics />
       </body>
     </html>
   );
